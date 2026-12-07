@@ -12,7 +12,7 @@ on:
         required: false
         default: ""
       bump_type:
-        description: "版本遞增 (patch=1.1.x / minor=1.2.0 / major=2.0.0)"
+        description: "版本遞增 (patch=2.3.x / minor=2.4.0 / major=3.0.0)"
         required: false
         default: "patch"
         type: choice
@@ -40,9 +40,9 @@ jobs:
       - name: Calculate Next Version
         id: ver
         run: |
-          CURRENT_TITLE=$(gh release view "cloud-builder-app" --repo "${{ github.repository }}" --json name -q '.name' 2>/dev/null || echo "NX2CloudBuilder v1.0.9")
+          CURRENT_TITLE=$(gh release view "cloud-builder-app" --repo "${{ github.repository }}" --json name -q '.name' 2>/dev/null || echo "NX2CloudBuilder v2.3.1")
           CUR_VER=$(echo "$CURRENT_TITLE" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)
-          [ -z "$CUR_VER" ] && CUR_VER="1.0.9"
+          [ -z "$CUR_VER" ] && CUR_VER="2.3.1"
           MAJOR=$(echo "$CUR_VER" | cut -d. -f1)
           MINOR=$(echo "$CUR_VER" | cut -d. -f2)
           PATCH=$(echo "$CUR_VER" | cut -d. -f3)
@@ -62,3 +62,64 @@ jobs:
           echo "next_ver=${NEXT_VER}" >> "$GITHUB_OUTPUT"
           echo "build_num=${BUILD_NUM}" >> "$GITHUB_OUTPUT"
           echo "notes=${NOTES}" >> "$GITHUB_OUTPUT"
+      - name: Generate Xcode Project & Build IPA
+        run: |
+          NEXT_VER="${{ steps.ver.outputs.next_ver }}"
+          BUILD_NUM="${{ steps.ver.outputs.build_num }}"
+          PKG_HOST="github.com"
+          mkdir -p ios_builder_app/Sources
+          cp Sources/NX2CloudBuilderApp.swift ios_builder_app/Sources/
+          sed -i '' "s|let kCurrentAppVersion = \"[^\"]*\"|let kCurrentAppVersion = \"${NEXT_VER}\"|g" ios_builder_app/Sources/NX2CloudBuilderApp.swift
+          cat << EOF > ios_builder_app/project.yml
+          name: NX2CloudBuilder
+          options:
+            bundleIdPrefix: com.nx2apple
+          packages:
+            TweetNacl:
+              url: "https://${PKG_HOST}/bitmark-inc/tweetnacl-swiftwrap.git"
+              from: 1.0.2
+          targets:
+            NX2CloudBuilder:
+              type: application
+              platform: iOS
+              deploymentTarget: "17.0"
+              sources: [Sources]
+              dependencies:
+                - package: TweetNacl
+              settings:
+                base:
+                  PRODUCT_BUNDLE_IDENTIFIER: com.nx2apple.cloudbuilder
+                  MARKETING_VERSION: "${NEXT_VER}"
+                  CURRENT_PROJECT_VERSION: "${BUILD_NUM}"
+                  GENERATE_INFOPLIST_FILE: YES
+                  INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+                  INFOPLIST_KEY_UILaunchScreen_Generation: YES
+                  INFOPLIST_KEY_CFBundleDisplayName: "NX2 雲端構建"
+                  CODE_SIGNING_ALLOWED: NO
+          EOF
+          cd ios_builder_app
+          xcodegen generate
+          xcodebuild -project NX2CloudBuilder.xcodeproj -scheme NX2CloudBuilder -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO > build.log 2>&1 || { grep -i -C 2 "error:" build.log; exit 1; }
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/NX2CloudBuilder.app Payload/
+          codesign --force --deep --sign - Payload/NX2CloudBuilder.app
+          7z a -tzip -mx=5 NX2CloudBuilder.ipa Payload
+
+      - name: Upload IPA & Auto-Update Changelog
+        env:
+          NEXT_VER: ${{ steps.ver.outputs.next_ver }}
+          NOTES: ${{ steps.ver.outputs.notes }}
+        run: |
+          TODAY=$(date -u +"%Y-%m-%d")
+          gh release view "cloud-builder-app" --repo "${{ github.repository }}" >/dev/null 2>&1 || gh release create "cloud-builder-app" --repo "${{ github.repository }}" --title "NX2CloudBuilder v${NEXT_VER}" --notes "v${NEXT_VER}"
+          gh release edit "cloud-builder-app" --repo "${{ github.repository }}" --title "NX2CloudBuilder v${NEXT_VER}" --notes "v${NEXT_VER} (${TODAY}): ${NOTES}"
+          gh release upload "cloud-builder-app" ios_builder_app/NX2CloudBuilder.ipa --repo "${{ github.repository }}" --clobber
+
+          if grep -q "<!-- CHANGELOG_START -->" README.md; then
+            TODAY="$TODAY" python3 -c 'import os; ver, today, notes = os.environ["NEXT_VER"], os.environ["TODAY"], os.environ["NOTES"]; txt = open("README.md", encoding="utf-8").read().replace("<!-- CHANGELOG_START -->", f"<!-- CHANGELOG_START -->\n- **v{ver}** ({today}): {notes}", 1); open("README.md", "w", encoding="utf-8").write(txt)'
+            git config user.name "NX2CloudBuilder Bot"
+            git config user.email "bot@noreply.local"
+            git add README.md
+            git commit -m "docs: update changelog v${NEXT_VER}" || true
+            git push
+          fi

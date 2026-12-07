@@ -1,0 +1,64 @@
+name: Build NX2CloudBuilder iOS App
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Sources/NX2CloudBuilderApp.swift'
+  workflow_dispatch:
+    inputs:
+      release_notes:
+        description: "更新說明（留空則自動讀取最新 Commit 訊息）"
+        required: false
+        default: ""
+      bump_type:
+        description: "版本遞增 (patch=1.1.x / minor=1.2.0 / major=2.0.0)"
+        required: false
+        default: "patch"
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+
+permissions:
+  contents: write
+
+jobs:
+  build_app:
+    runs-on: macos-15
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install tools
+        run: brew install xcodegen p7zip
+
+      - name: Calculate Next Version
+        id: ver
+        run: |
+          CURRENT_TITLE=$(gh release view "cloud-builder-app" --repo "${{ github.repository }}" --json name -q '.name' 2>/dev/null || echo "NX2CloudBuilder v1.0.9")
+          CUR_VER=$(echo "$CURRENT_TITLE" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)
+          [ -z "$CUR_VER" ] && CUR_VER="1.0.9"
+          MAJOR=$(echo "$CUR_VER" | cut -d. -f1)
+          MINOR=$(echo "$CUR_VER" | cut -d. -f2)
+          PATCH=$(echo "$CUR_VER" | cut -d. -f3)
+          BUMP="${{ github.event.inputs.bump_type }}"
+          [ -z "$BUMP" ] && BUMP="patch"
+          if [ "$BUMP" = "major" ]; then
+            MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0
+          elif [ "$BUMP" = "minor" ]; then
+            MINOR=$((MINOR + 1)); PATCH=0
+          else
+            PATCH=$((PATCH + 1))
+          fi
+          NEXT_VER="${MAJOR}.${MINOR}.${PATCH}"
+          BUILD_NUM=$((MAJOR * 10000 + MINOR * 100 + PATCH))
+          NOTES="${{ github.event.inputs.release_notes }}"
+          [ -z "$NOTES" ] && NOTES=$(git log -1 --pretty=%s)
+          echo "next_ver=${NEXT_VER}" >> "$GITHUB_OUTPUT"
+          echo "build_num=${BUILD_NUM}" >> "$GITHUB_OUTPUT"
+          echo "notes=${NOTES}" >> "$GITHUB_OUTPUT"

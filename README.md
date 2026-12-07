@@ -29,9 +29,14 @@
 2. **準備個人倉庫**：
    - Fork 支援雲端工作流程的 `NX2Apple` 構建倉庫（設為 `Public` 可享無限免費 Actions 時數）。
    - 另外建立一個 **`Private`（私人）倉庫** 專門接收編譯好的遊戲成品。
-3. **申請 GitHub PAT Token**：
-   - 前往 GitHub `Settings -> Developer settings -> Personal access tokens -> Tokens (classic)`。
-   - 建立新 Token 並勾選 **`repo`** 與 **`workflow`** 兩項權限，貼入 App 第 1 區儲存至 iOS 鑰匙圈。
+3. **申請 GitHub PAT Token（支援以下任一種）**：
+   前往 GitHub `Settings -> Developer settings -> Personal access tokens`，按需求選擇其一並貼入 App 第 1 區儲存至 iOS 鑰匙圈：
+
+   | Token 類型 | 適用場景 | 必須勾選的權限設定 |
+   | :--- | :--- | :--- |
+   | **Fine-grained tokens**<br>*(精細權限，推薦)* | 安全性最高，僅限授權指定倉庫使用 | • **Repository access**：勾選構建倉庫（`NX2Apple`）與成品倉庫（如 `oot-builds`）<br>• **Actions**：`Read and write`<br>• **Secrets**：`Read and write`<br>• **Contents**：`Read and write` |
+   | **Tokens (classic)**<br>*(傳統全權限)* | 設定最簡單，支援永久不過期 | • 直接勾選 **`repo`** 與 **`workflow`** 兩大項即可 |
+
 4. **填寫連結並一鍵啟動**：
    - 選擇輸出模式，填寫獨立的 **`RELEASE_TAG`**（每款遊戲使用不同代號，雲端會自動保留最多 4 款遊戲的著色器快取以實現 4 分鐘極速重編）與遊戲下載直鏈。
    - 點擊 **「一鍵加密並啟動雲端構建」**，完成後點擊刷新即可直接在 App 內下載 `.7z` 成品分卷。
@@ -54,13 +59,17 @@
 2. **准备个人仓库**：
    - Fork 支持云端工作流的 `NX2Apple` 构建仓库（设为 `Public` 可享无限免费 Actions 时长）。
    - 另外创建一个 **`Private`（私人）仓库** 专门接收编译好的游戏成品。
-3. **申请 GitHub PAT Token**：
-   - 前往 GitHub `Settings -> Developer settings -> Personal access tokens -> Tokens (classic)`。
-   - 新建 Token 并勾选 **`repo`** 与 **`workflow`** 两项权限，贴入 App 第 1 区保存至 iOS 钥匙圈。
+3. **申请 GitHub PAT Token（支持以下任一种）**：
+   前往 GitHub `Settings -> Developer settings -> Personal access tokens`，按需求选择其一并贴入 App 第 1 区保存至 iOS 钥匙圈：
+
+   | Token 类型 | 适用场景 | 必须勾选的权限设置 |
+   | :--- | :--- | :--- |
+   | **Fine-grained tokens**<br>*(精细权限，推荐)* | 安全性最高，仅限授权指定仓库使用 | • **Repository access**：勾选构建仓库（`NX2Apple`）与成品仓库（如 `oot-builds`）<br>• **Actions**：`Read and write`<br>• **Secrets**：`Read and write`<br>• **Contents**：`Read and write` |
+   | **Tokens (classic)**<br>*(传统全权限)* | 设置最简单，支持永久不过期 | • 直接勾选 **`repo`** 与 **`workflow`** 两大项即可 |
+
 4. **填写链接并一键启动**：
    - 选择输出模式，填写独立的 **`RELEASE_TAG`**（每款游戏使用不同代号，云端会自动保留最多 4 款游戏的着色器缓存以实现 4 分钟极速重编）与游戏下载直链。
    - 点击 **“一键加密并启动云端构建”**，完成后点击刷新即可直接在 App 内下载 `.7z` 成品分卷。
-
 ---
 
 ## English Guide
@@ -73,13 +82,19 @@
 - **Standalone Package (`build_nx2apple.yml`)**: Outputs a standalone `.ipa` with separate `.img` files, ideal for 15GB+ titles running inside LiveContainer.
 - **Clean Shared Shell App (`build_nx2apple_shell.yml`)**: Compiles an empty, clean `NX2Apple_Shell.ipa` base shell without bundled games for seamless in-place upgrades.
 
-### 3. Quick Setup
+### 3. Quick Setup (4 Steps)
 1. **Install the App**: Download **`NX2CloudBuilder.ipa`** (and optionally **`NX2Apple_Shell.ipa`**) from **[Releases](../../releases)** and sideload via **SideStore** or **LiveContainer**.
 2. **Prepare Repositories**:
    - Fork the `NX2Apple` builder repository (keep it **Public** for free unlimited GitHub Actions minutes).
    - Create a separate **Private** repository to store your compiled releases.
-3. **Generate a PAT Token**:
-   - Create a Classic Personal Access Token with **`repo`** and **`workflow`** scopes, then save it in Section 1 of the app.
+3. **Generate a GitHub PAT Token (2 Supported Options)**:
+   Go to GitHub `Settings -> Developer settings -> Personal access tokens`, create either type, and save it in Section 1 of the app:
+
+   | Token Type | Best For | Required Permissions |
+   | :--- | :--- | :--- |
+   | **Fine-grained tokens**<br>*(Recommended)* | Maximum security scoped strictly to selected repos | • **Repository access**: Select your builder repo (`NX2Apple`) and target release repo<br>• **Actions**: `Read and write`<br>• **Secrets**: `Read and write`<br>• **Contents**: `Read and write` |
+   | **Tokens (classic)** | Quickest setup with optional no-expiration | • Simply check **`repo`** and **`workflow`** scopes |
+
 4. **Launch a Cloud Build**:
    - Select your build mode, enter a unique **`RELEASE_TAG`** per game (cloud cache preserves shaders for up to 4 games for ~4-minute rebuilds), paste your direct game URL, and tap **Encrypt & Start Cloud Build**.
 

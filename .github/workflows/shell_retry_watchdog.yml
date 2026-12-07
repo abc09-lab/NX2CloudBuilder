@@ -1,0 +1,23 @@
+name: Shell Sync Auto-Retry Watchdog
+
+on:
+  workflow_run:
+    workflows: ["Auto-Sync & Build Upstream Shared Shell"]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  retry-if-failed:
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Auto-Rerun Failed Sync
+        run: |
+          RUN_ID="${{ github.event.workflow_run.id }}"
+          echo "Sync run ${RUN_ID} failed (${{ github.event.workflow_run.conclusion }}). Triggering auto-rerun..."
+          sleep 15
+          gh api -X POST "repos/${{ github.repository }}/actions/runs/${RUN_ID}/rerun"

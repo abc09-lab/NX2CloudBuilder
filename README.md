@@ -1,3 +1,29 @@
+# NX2CloudBuilder (NX2 雲端一鍵構建器)
+
+**Zero-PC iOS Cloud Build Console for NX2Apple via GitHub Actions (E2E Encrypted)**  
+**無需電腦的 NX2Apple iOS 雲端一鍵構建器（Curve25519 + Blake2b-192 端對端加密）**  
+**无需电脑的 NX2Apple iOS 云端一键构建器（Curve25519 + Blake2b-192 端对端加密）**
+
+---
+
+## Language / 語言切換
+- [繁體中文說明](#繁體中文說明)
+- [简体中文说明](#简体中文说明)
+- [English Guide](#english-guide)
+
+---
+
+## 繁體中文說明
+
+### 1. 專案簡介
+`NX2CloudBuilder` 是一款專為 iPhone / iPad 設計的原生 SwiftUI 控制端 App。透過直接對接 GitHub REST API，用家**完全無需使用 Windows 或 macOS 電腦**，即可在手機上加密配置遊戲參數、點火啟動 GitHub Actions 雲端 macOS ARM64 編譯環境，並自動下載預編譯 Metal 著色器後的成品。
+
+### 2. 核心功能與三種輸出模式
+- **共享殼熱載入 (`build_nx2apple2.yml`)**：自動編譯遊戲專屬 `DmGame<TitleID>.framework` 與合併 `DMMSLTR1` 著色器尾部的單一 `.img` 檔，適合多遊戲統一管理。
+- **獨立完整包 (`build_nx2apple.yml`)**：產出獨立 `.ipa` 與分離式 `.img`，適合 15GB 以上超大型遊戲直接匯入 LiveContainer 運行。
+- **純淨共享殼主程式 (`build_nx2apple_shell.yml`)**：僅編譯最新乾淨共享殼底座（`NX2Apple_Shell.ipa`），不綁定任何遊戲，方便隨時覆蓋升級引擎。
+- **端對端本地加密**：所有遊戲連結與金鑰均在 iPhone 本地透過 Curve25519 SealedBox 加密後寫入 GitHub Secrets，安全不外洩。
+
 ### 3. 快速開始（4 步完成）
 1. **下載與安裝 App**：前往本倉庫 **[Releases](../../releases)** 下載最新 **`NX2CloudBuilder.ipa`**（可選同時下載純淨底座 **`NX2Apple_Shell.ipa`**），使用 **SideStore** 或 **LiveContainer** 安裝至 iPhone。
 2. **準備個人倉庫**：

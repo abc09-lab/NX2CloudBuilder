@@ -4,34 +4,16 @@ on:
   schedule:
     - cron: '0 20 * * *'
   workflow_dispatch:
-  workflow_run:
-    workflows: ["Auto-Sync & Build Upstream Shared Shell"]
-    types: [completed]
 
 permissions:
   contents: write
-  actions: write
 
 concurrency:
-  group: auto-sync-shell-${{ github.run_id }}
+  group: auto-sync-shell
   cancel-in-progress: false
 
 jobs:
-  auto-retry-watchdog:
-    if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 3
-    runs-on: ubuntu-latest
-    env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-    steps:
-      - name: Re-run on Queue or Transient Failure
-        run: |
-          RUN_ID="${{ github.event.workflow_run.id }}"
-          echo "Detected non-success (${{ github.event.workflow_run.conclusion }}) on run ${RUN_ID}. Auto-rerunning..."
-          sleep 15
-          gh api -X POST "repos/${{ github.repository }}/actions/runs/${RUN_ID}/rerun"
-
   sync-and-build:
-    if: github.event_name != 'workflow_run'
     runs-on: xcode-27
     timeout-minutes: 60
     env:

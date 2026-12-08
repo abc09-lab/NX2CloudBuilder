@@ -2,7 +2,7 @@ import SwiftUI
 import Security
 import TweetNacl
 
-let kCurrentAppVersion = "2.3.1"
+let kCurrentAppVersion = "2.4.0"
 
 @main
 struct NX2CloudBuilderApp: App {
@@ -40,6 +40,14 @@ enum BuildMode: String, CaseIterable, Identifiable, Codable {
 
     var needsGameInputs: Bool {
         self == .hotload || self == .standalone
+    }
+
+    var workflowKeyword: String {
+        switch self {
+        case .hotload: return "hotload"
+        case .standalone: return "standalone"
+        case .shellOnly: return "shell"
+        }
     }
 
     func title(_ l: L10n) -> String {
@@ -82,6 +90,7 @@ struct BuildProfile: Codable, Identifiable, Equatable {
 struct WorkflowRun: Codable, Identifiable {
     let id: Int
     let name: String?
+    let path: String?
     let status: String
     let conclusion: String?
     let created_at: String
@@ -100,11 +109,19 @@ struct GitHubRelease: Codable {
     let name: String?
     let assets: [ReleaseAsset]
 }
+
+extension View {
+    func hideKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+}
+
 @MainActor
 class BuilderViewModel: ObservableObject {
     @AppStorage("appLang") var appLang: AppLang = .zhHant
     @AppStorage("builderRepo") var builderRepo = "abc09-lab/NX2Apple"
     @AppStorage("targetRepo") var targetRepo = ""
+    @AppStorage("savedReposJSON") var savedReposJSON = "[]"
     @AppStorage("releaseTag") var releaseTag = "game-new"
     @AppStorage("selectedMode") var selectedMode: BuildMode = .hotload
 
@@ -120,9 +137,10 @@ class BuilderViewModel: ObservableObject {
     @Published var isWorking = false
     @Published var autoPolling = true
     @Published var connectionOk: Bool? = nil
-    @Published var recentRuns: [WorkflowRun] = []
+    @Published var allRuns: [WorkflowRun] = []
     @Published var latestAssets: [ReleaseAsset] = []
     @Published var savedProfiles: [BuildProfile] = []
+    @Published var savedRepos: [String] = []
 
     @Published var remoteAppVersion: String? = nil
     @Published var updateDownloadUrl: String? = nil
@@ -132,6 +150,22 @@ class BuilderViewModel: ObservableObject {
     private var pollTask: Task<Void, Never>? = nil
     private var autoRetryCount = 0
     var l: L10n { L10n(lang: appLang) }
+
+    var filteredRuns: [WorkflowRun] {
+        let relevant = allRuns.filter { run in
+            let p = (run.path ?? "").lowercased()
+            return p.contains("build_nx2apple")
+        }
+        let matchingMode = relevant.filter { run in
+            let p = (run.path ?? "").lowercased()
+            return p.hasSuffix(selectedMode.rawValue.lowercased())
+        }
+        return matchingMode.isEmpty ? Array(relevant.prefix(2)) : Array(matchingMode.prefix(2))
+    }
+
+    var allBuildRuns: [WorkflowRun] {
+        allRuns.filter { ($0.path ?? "").lowercased().contains("build_nx2apple") }
+    }
 
     private var apiRoot: String {
         let host = ["api", "github", "com"].joined(separator: ".")
@@ -150,11 +184,35 @@ class BuilderViewModel: ObservableObject {
 
     init() {
         githubToken = KeychainHelper.load(key: "gh_pat") ?? ""
+        loadRepos()
         loadProfiles()
+    }
+
+    func loadRepos() {
+        if let data = savedReposJSON.data(using: .utf8),
+           let arr = try? JSONDecoder().decode([String].self, from: data) {
+            self.savedRepos = arr
+        }
+        let cur = targetRepo.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cur.isEmpty && !savedRepos.contains(cur) {
+            savedRepos.insert(cur, at: 0)
+        }
+    }
+
+    func rememberRepo(_ repo: String) {
+        let clean = repo.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        savedRepos.removeAll { $0.lowercased() == clean.lowercased() }
+        savedRepos.insert(clean, at: 0)
+        if let data = try? JSONEncoder().encode(savedRepos),
+           let str = String(data: data, encoding: .utf8) {
+            savedReposJSON = str
+        }
     }
 
     func saveToken() {
         KeychainHelper.save(key: "gh_pat", value: githubToken.trimmingCharacters(in: .whitespacesAndNewlines))
+        rememberRepo(targetRepo)
         statusLog = l.t("Token 已安全加密存入 iOS 鑰匙圈", "Token 已安全加密存入 iOS 钥匙圈", "Token securely saved to iOS Keychain")
     }
 
@@ -164,6 +222,11 @@ class BuilderViewModel: ObservableObject {
             return
         }
         self.savedProfiles = list.sorted { $0.updatedAt > $1.updatedAt }
+        for p in savedProfiles where !p.targetRepo.isEmpty {
+            if !savedRepos.contains(p.targetRepo) {
+                savedRepos.append(p.targetRepo)
+            }
+        }
     }
 
     func persistProfiles() {
@@ -174,9 +237,11 @@ class BuilderViewModel: ObservableObject {
 
     func saveCurrentAsProfile(cleanTag: String) {
         guard selectedMode.needsGameInputs, !cleanTag.isEmpty else { return }
+        let cleanRepo = targetRepo.trimmingCharacters(in: .whitespacesAndNewlines)
+        rememberRepo(cleanRepo)
         let profile = BuildProfile(
             releaseTag: cleanTag,
-            targetRepo: targetRepo.trimmingCharacters(in: .whitespacesAndNewlines),
+            targetRepo: cleanRepo,
             mode: selectedMode,
             gameUrl1: cleanUrl(gameUrl1, allowNone: false),
             gameUrl2: cleanUrl(gameUrl2, allowNone: true),
@@ -196,7 +261,10 @@ class BuilderViewModel: ObservableObject {
 
     func applyProfile(_ p: BuildProfile) {
         self.releaseTag = p.releaseTag
-        if !p.targetRepo.isEmpty { self.targetRepo = p.targetRepo }
+        if !p.targetRepo.isEmpty {
+            self.targetRepo = p.targetRepo
+            rememberRepo(p.targetRepo)
+        }
         self.selectedMode = p.mode
         self.gameUrl1 = p.gameUrl1
         self.gameUrl2 = p.gameUrl2
@@ -262,6 +330,7 @@ class BuilderViewModel: ObservableObject {
         let cleaned = trimmed.unicodeScalars.filter { allowed.contains($0) }.map(String.init).joined()
         return cleaned.isEmpty ? "game-build" : cleaned
     }
+
     func checkForAppUpdate() async {
         guard let url = URL(string: "\(apiRoot)/abc09-lab/NX2CloudBuilder/releases/tags/cloud-builder-app") else { return }
         var req = URLRequest(url: url)
@@ -295,9 +364,10 @@ class BuilderViewModel: ObservableObject {
         let files = ["build_nx2apple.yml", "build_nx2apple2.yml", "build_nx2apple_shell.yml"]
         do {
             for (idx, file) in files.enumerated() {
-                statusLog = l.t("正在部署工作流 (\(idx + 1)/3): \(file)...",
-                                "正在部署工作流 (\(idx + 1)/3): \(file)...",
-                                "Deploying workflow (\(idx + 1)/3): \(file)...")
+                let s = String(idx + 1)
+                statusLog = l.t("正在部署工作流 (" + s + "/3): " + file,
+                                "正在部署工作流 (" + s + "/3): " + file,
+                                "Deploying workflow (" + s + "/3): " + file)
                 guard let tplUrl = URL(string: "\(templateRoot)/\(file)") else { continue }
                 let (tplData, tplResp) = try await URLSession.shared.data(from: tplUrl)
                 guard (tplResp as? HTTPURLResponse)?.statusCode == 200 else {
@@ -420,27 +490,27 @@ class BuilderViewModel: ObservableObject {
     func startPollingIfNeeded() {
         pollTask?.cancel()
         guard autoPolling else { return }
-        let hasActive = recentRuns.contains { $0.status == "in_progress" || $0.status == "queued" }
+        let hasActive = allBuildRuns.contains { $0.status == "in_progress" || $0.status == "queued" }
         guard hasActive else { return }
         pollTask = Task {
             while !Task.isCancelled && autoPolling {
                 try? await Task.sleep(nanoseconds: 20_000_000_000)
                 if Task.isCancelled { break }
                 await refreshStatus()
-                if let latest = recentRuns.first,
+                if let latest = filteredRuns.first,
                    (latest.conclusion == "failure" || latest.conclusion == "cancelled"),
                    autoRetryCount < 2 {
                     if await isRunnerQueueFailure(runId: latest.id) {
                         autoRetryCount += 1
-                        let countStr = String(autoRetryCount)
-                        statusLog = l.t("雲端 Mac 排隊超時，自動重新排隊 (" + countStr + "/2)...",
-                                        "云端 Mac 排队超时，自动重新排队 (" + countStr + "/2)...",
-                                        "Runner queue error, auto-retrying (" + countStr + "/2)...")
+                        let c = String(autoRetryCount)
+                        statusLog = l.t("雲端 Mac 排隊超時，自動重新排隊 (" + c + "/2)...",
+                                        "云端 Mac 排队超时，自动重新排队 (" + c + "/2)...",
+                                        "Runner queue error, auto-retrying (" + c + "/2)...")
                         await rerunWorkflow(runId: latest.id)
                         continue
                     }
                 }
-                let stillActive = recentRuns.contains { $0.status == "in_progress" || $0.status == "queued" }
+                let stillActive = allBuildRuns.contains { $0.status == "in_progress" || $0.status == "queued" }
                 if !stillActive { break }
             }
         }
@@ -467,11 +537,11 @@ class BuilderViewModel: ObservableObject {
         await checkForAppUpdate()
         guard !githubToken.isEmpty else { return }
         do {
-            let runsUrl = URL(string: "\(apiRoot)/\(builderRepo)/actions/runs?per_page=6")!
+            let runsUrl = URL(string: "\(apiRoot)/\(builderRepo)/actions/runs?per_page=15")!
             let (data, _) = try await authorizedRequest(url: runsUrl)
             struct RunsResp: Codable { let workflow_runs: [WorkflowRun] }
             let decoded = try JSONDecoder().decode(RunsResp.self, from: data)
-            self.recentRuns = decoded.workflow_runs
+            self.allRuns = decoded.workflow_runs
             self.connectionOk = true
             if statusLog.isEmpty {
                 statusLog = l.t("已連線至雲端構建引擎", "已连接至云端构建引擎", "Connected to Cloud Engine")
@@ -483,7 +553,7 @@ class BuilderViewModel: ObservableObject {
                 if let (relData, resp) = try? await authorizedRequest(url: relUrl),
                    (resp as? HTTPURLResponse)?.statusCode == 200,
                    let rel = try? JSONDecoder().decode(GitHubRelease.self, from: relData) {
-                    self.latestAssets = rel.assets
+                    self.latestAssets = rel.assets.filter { !$0.name.lowercased().hasSuffix(".txt") }
                 } else {
                     self.latestAssets = []
                 }
@@ -525,6 +595,7 @@ class BuilderViewModel: ObservableObject {
             diagnosticMessage = diagnoseError(text: error.localizedDescription)
         }
     }
+
     func diagnoseError(text: String) -> String {
         let low = text.lowercased()
         if low.contains("not acquired by runner") || low.contains("internal server error") {
@@ -625,6 +696,7 @@ class BuilderViewModel: ObservableObject {
         return (data, resp)
     }
 }
+
 enum Blake2b192 {
     private static let iv: [UInt64] = [
         0x6a09e667f3bcc908, 0xbb67ae8584caa73b, 0x3c6ef372fe94f82b, 0xa54ff53a5f1d36f1,
@@ -689,11 +761,15 @@ struct ContentView: View {
     @StateObject private var vm = BuilderViewModel()
     @State private var showGuide = false
     @State private var showProfiles = false
+    @State private var showAllRuns = false
 
     var body: some View {
         NavigationStack {
             ZStack {
-                Color(red: 0.05, green: 0.06, blue: 0.09).ignoresSafeArea()
+                Color(red: 0.05, green: 0.06, blue: 0.09)
+                    .ignoresSafeArea()
+                    .onTapGesture { hideKeyboard() }
+
                 ScrollView {
                     VStack(spacing: 16) {
                         headerBanner
@@ -707,15 +783,21 @@ struct ContentView: View {
                         statusAndAssetsCard
                     }
                     .padding()
+                    .contentShape(Rectangle())
+                    .onTapGesture { hideKeyboard() }
                 }
+                .scrollDismissesKeyboard(.interactively)
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button { showProfiles = true } label: {
+                    Button {
+                        hideKeyboard()
+                        showProfiles = true
+                    } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "folder.badge.gearshape")
-                            Text("\(vm.savedProfiles.count)").font(.caption).bold()
+                            Text(String(vm.savedProfiles.count)).font(.caption).bold()
                         }
                         .foregroundStyle(.cyan)
                     }
@@ -727,11 +809,19 @@ struct ContentView: View {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showGuide = true } label: {
+                    Button {
+                        hideKeyboard()
+                        showGuide = true
+                    } label: {
                         Image(systemName: "questionmark.circle.fill")
                             .font(.title3)
                             .foregroundStyle(.cyan)
                     }
+                }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button(vm.l.t("完成", "完成", "Done")) { hideKeyboard() }
+                        .bold().foregroundStyle(.cyan)
                 }
             }
             .sheet(isPresented: $showGuide) {
@@ -739,6 +829,9 @@ struct ContentView: View {
             }
             .sheet(isPresented: $showProfiles) {
                 ProfilesManagerView(vm: vm)
+            }
+            .sheet(isPresented: $showAllRuns) {
+                AllRunsHistoryView(vm: vm)
             }
             .task { await vm.refreshStatus() }
         }
@@ -762,6 +855,7 @@ struct ContentView: View {
             }
             Spacer()
             Button {
+                hideKeyboard()
                 Task { await vm.checkForAppUpdate() }
             } label: {
                 VStack(spacing: 3) {
@@ -812,12 +906,47 @@ struct ContentView: View {
         }
         .pickerStyle(.segmented)
     }
+
     private var githubCard: some View {
         TechCard(title: vm.l.t("01 · GitHub 雲端憑證", "01 · GitHub 云端凭证", "01 · GitHub Credentials"), icon: "key.shield.fill") {
             LabeledField(label: vm.l.t("構建倉庫 (Fork 的 NX2Apple)", "构建仓库 (Fork 的 NX2Apple)", "Builder Repo (Forked NX2Apple)"),
                          placeholder: "your-name/NX2Apple", text: $vm.builderRepo)
-            LabeledField(label: vm.l.t("私人成品倉庫 (Target Private Repo)", "私人成品仓库 (Target Private Repo)", "Target Private Repo"),
-                         placeholder: "your-name/your-private-repo", text: $vm.targetRepo)
+
+            VStack(alignment: .leading, spacing: 5) {
+                Text(vm.l.t("私人成品倉庫 (Target Private Repo)", "私人成品仓库 (Target Private Repo)", "Target Private Repo"))
+                    .font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    TextField("your-name/your-private-repo", text: $vm.targetRepo)
+                        .textFieldStyle(.plain)
+                        .font(.subheadline)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    if !vm.savedRepos.isEmpty {
+                        Menu {
+                            ForEach(vm.savedRepos, id: \.self) { repo in
+                                Button {
+                                    vm.targetRepo = repo
+                                    hideKeyboard()
+                                    Task { await vm.refreshStatus() }
+                                } label: {
+                                    HStack {
+                                        Text(repo)
+                                        if repo == vm.targetRepo { Image(systemName: "checkmark") }
+                                    }
+                                }
+                            }
+                        } label: {
+                            Image(systemName: "chevron.down.circle.fill")
+                                .font(.body)
+                                .foregroundStyle(.cyan)
+                        }
+                    }
+                }
+                .padding(10)
+                .background(Color.white.opacity(0.06))
+                .cornerRadius(10)
+            }
+
             VStack(alignment: .leading, spacing: 6) {
                 Text("GitHub PAT Token").font(.caption).foregroundStyle(.secondary)
                 HStack {
@@ -837,6 +966,7 @@ struct ContentView: View {
             }
             HStack(spacing: 10) {
                 Button {
+                    hideKeyboard()
                     vm.saveToken()
                     Task { await vm.refreshStatus() }
                 } label: {
@@ -849,6 +979,7 @@ struct ContentView: View {
                 .tint(.cyan.opacity(0.25))
 
                 Button {
+                    hideKeyboard()
                     Task { await vm.deployWorkflows() }
                 } label: {
                     Label(vm.l.t("一鍵部署工作流", "一键部署工作流", "Deploy Workflows"), systemImage: "arrow.triangle.2.circlepath.doc.on.clipboard")
@@ -871,9 +1002,11 @@ struct ContentView: View {
     private var buildConfigCard: some View {
         TechCard(title: vm.l.t("02 · 構建模式與資源配置", "02 · 构建模式与资源配置", "02 · Build Mode & Game Assets"), icon: "slider.horizontal.3") {
             if !vm.savedProfiles.isEmpty {
+                let cStr = String(vm.savedProfiles.count)
                 Menu {
                     ForEach(vm.savedProfiles) { prof in
                         Button {
+                            hideKeyboard()
                             vm.applyProfile(prof)
                         } label: {
                             Text(prof.releaseTag + " (" + prof.mode.title(vm.l) + ")")
@@ -882,9 +1015,9 @@ struct ContentView: View {
                 } label: {
                     HStack {
                         Image(systemName: "clock.arrow.circlepath").foregroundStyle(.cyan)
-                        Text(vm.l.t("📂 快速回填歷史遊戲配置 (\(vm.savedProfiles.count) 筆)",
-                                    "📂 快速回填历史游戏配置 (\(vm.savedProfiles.count) 笔)",
-                                    "📂 Load Saved Game Profile (\(vm.savedProfiles.count))"))
+                        Text(vm.l.t("📂 快速回填歷史遊戲配置 (" + cStr + " 筆)",
+                                    "📂 快速回填历史游戏配置 (" + cStr + " 笔)",
+                                    "📂 Load Saved Game Profile (" + cStr + ")"))
                             .font(.caption).bold().foregroundStyle(.cyan)
                         Spacer()
                         Image(systemName: "chevron.up.chevron.down").font(.caption2).foregroundStyle(.cyan)
@@ -907,6 +1040,9 @@ struct ContentView: View {
                 .padding(8)
                 .background(Color.white.opacity(0.06))
                 .cornerRadius(10)
+                .onChange(of: vm.selectedMode) { _, _ in
+                    Task { await vm.refreshStatus() }
+                }
 
                 Text(vm.selectedMode.subtitle(vm.l))
                     .font(.caption2)
@@ -931,9 +1067,11 @@ struct ContentView: View {
             }
         }
     }
+
     private var launchButtonCard: some View {
         VStack(spacing: 10) {
             Button {
+                hideKeyboard()
                 Task { await vm.startCloudBuild() }
             } label: {
                 HStack(spacing: 10) {
@@ -986,7 +1124,7 @@ struct ContentView: View {
     }
 
     private var statusAndAssetsCard: some View {
-        TechCard(title: vm.l.t("03 · 雲端構建任務與成品下載", "03 · 云端构建任务与成品下载", "03 · Cloud Tasks & Downloads"), icon: "arrow.down.doc.fill") {
+        TechCard(title: vm.l.t("03 · 當前構建進度與成品下載", "03 · 当前构建进度与成品下载", "03 · Active Build & Downloads"), icon: "arrow.down.doc.fill") {
             Toggle(isOn: $vm.autoPolling) {
                 Text(vm.l.t("編譯進行中每 20 秒自動刷新進度", "编译进行中每 20 秒自动刷新进度", "Auto-refresh every 20s while running"))
                     .font(.caption).foregroundStyle(.secondary)
@@ -994,20 +1132,35 @@ struct ContentView: View {
             .tint(.cyan)
             .onChange(of: vm.autoPolling) { _, _ in vm.startPollingIfNeeded() }
 
-            Button {
-                Task { await vm.refreshStatus() }
-            } label: {
-                Label(vm.l.t("立即刷新任務進度與下載清單", "立即刷新任务进度与下载清单", "Refresh Status & Download Links"), systemImage: "arrow.clockwise")
-                    .font(.subheadline).bold()
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
+            HStack(spacing: 8) {
+                Button {
+                    hideKeyboard()
+                    Task { await vm.refreshStatus() }
+                } label: {
+                    Label(vm.l.t("刷新進度", "刷新进度", "Refresh"), systemImage: "arrow.clockwise")
+                        .font(.caption).bold()
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                }
+                .buttonStyle(.bordered)
+                .tint(.cyan)
+
+                Button {
+                    hideKeyboard()
+                    showAllRuns = true
+                } label: {
+                    Label(vm.l.t("全部歷史任務", "全部历史任务", "All Runs"), systemImage: "list.bullet.rectangle")
+                        .font(.caption).bold()
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                }
+                .buttonStyle(.bordered)
+                .tint(.purple)
             }
-            .buttonStyle(.bordered)
-            .tint(.cyan)
 
             if !vm.latestAssets.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(vm.l.t("可下載成品分卷：", "可下载成品分卷：", "Ready Release Assets:"))
+                    Text(vm.l.t("可下載成品分卷 (" + vm.releaseTag + ")：", "可下载成品分卷 (" + vm.releaseTag + ")：", "Ready Assets (" + vm.releaseTag + "):"))
                         .font(.caption).bold().foregroundStyle(.green)
                     ForEach(vm.latestAssets) { asset in
                         if let url = URL(string: asset.browser_download_url) {
@@ -1028,9 +1181,48 @@ struct ContentView: View {
                 }
             }
 
-            VStack(spacing: 8) {
-                ForEach(vm.recentRuns) { run in
-                    RunRowView(run: run, vm: vm)
+            if vm.filteredRuns.isEmpty {
+                Text(vm.l.t("暫無與當前模式相關的構建紀錄", "暂无与当前模式相关的构建记录", "No recent runs for selected mode"))
+                    .font(.caption2).foregroundStyle(.secondary)
+            } else {
+                VStack(spacing: 8) {
+                    ForEach(vm.filteredRuns) { run in
+                        RunRowView(run: run, vm: vm)
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct AllRunsHistoryView: View {
+    @ObservedObject var vm: BuilderViewModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if vm.allBuildRuns.isEmpty {
+                    Text(vm.l.t("尚無構建任務紀錄", "尚无构建任务记录", "No build history found"))
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    ForEach(vm.allBuildRuns) { run in
+                        RunRowView(run: run, vm: vm)
+                            .listRowBackground(Color.clear)
+                    }
+                }
+            }
+            .navigationTitle(vm.l.t("全部雲端構建任務", "全部云端构建任务", "All Cloud Build Tasks"))
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        Task { await vm.refreshStatus() }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(vm.l.t("完成", "完成", "Done")) { dismiss() }
                 }
             }
         }
@@ -1155,6 +1347,7 @@ struct StatusBadge: View {
             .clipShape(Capsule())
     }
 }
+
 struct ProfilesManagerView: View {
     @ObservedObject var vm: BuilderViewModel
     @Environment(\.dismiss) private var dismiss
@@ -1178,35 +1371,33 @@ struct ProfilesManagerView: View {
                     HStack(spacing: 10) {
                         Button {
                             UIPasteboard.general.string = vm.exportProfilesJSON()
-                            backupNote = vm.l.t("已複製全部配置 JSON 至剪貼板！", "已复制全部配置 JSON 至剪贴板！", "All profiles JSON copied!")
+                            backupNote = vm.l.t("已複製全部配置 JSON！", "已复制全部配置 JSON！", "Profiles JSON copied!")
                             showBackupAlert = true
                         } label: {
                             Label(vm.l.t("備份全部配置", "备份全部配置", "Export All"), systemImage: "square.and.arrow.up")
                                 .font(.caption).bold()
                         }
-                        .buttonStyle(.bordered)
-                        .tint(.cyan)
+                        .buttonStyle(.bordered).tint(.cyan)
 
                         Button {
                             if let clip = UIPasteboard.general.string, vm.importProfilesJSON(clip) {
-                                backupNote = vm.l.t("成功從剪貼板還原配置！", "成功从剪贴板还原配置！", "Profiles restored from clipboard!")
+                                backupNote = vm.l.t("成功還原配置！", "成功还原配置！", "Profiles restored!")
                             } else {
-                                backupNote = vm.l.t("剪貼板無有效配置 JSON", "剪贴板无有效配置 JSON", "No valid JSON in clipboard")
+                                backupNote = vm.l.t("剪貼板無有效 JSON", "剪贴板无有效 JSON", "No valid JSON")
                             }
                             showBackupAlert = true
                         } label: {
                             Label(vm.l.t("從剪貼板還原", "从剪贴板还原", "Import JSON"), systemImage: "square.and.arrow.down")
                                 .font(.caption).bold()
                         }
-                        .buttonStyle(.bordered)
-                        .tint(.green)
+                        .buttonStyle(.bordered).tint(.green)
                     }
                 }
 
                 if filtered.isEmpty {
-                    Text(vm.l.t("尚無已儲存的遊戲配置，啟動一次構建後會自動記錄於此。",
-                                "尚无已保存的游戏配置，启动一次构建后会自动记录于此。",
-                                "No saved profiles yet. Profiles auto-save whenever you start a build."))
+                    Text(vm.l.t("尚無已儲存的遊戲配置，啟動構建後會自動記錄於此。",
+                                "尚无已保存的游戏配置，启动构建后会自动记录于此。",
+                                "No saved profiles yet. Profiles auto-save when you start a build."))
                         .font(.caption).foregroundStyle(.secondary)
                 } else {
                     ForEach(filtered) { prof in
@@ -1229,23 +1420,16 @@ struct ProfilesManagerView: View {
                                     Label(vm.l.t("載入使用", "载入使用", "Load"), systemImage: "arrow.uturn.left.circle.fill")
                                         .font(.caption2).bold()
                                 }
-                                .buttonStyle(.borderedProminent)
-                                .tint(.cyan.opacity(0.3))
+                                .buttonStyle(.borderedProminent).tint(.cyan.opacity(0.3))
 
-                                Button {
-                                    editingProfile = prof
-                                } label: {
-                                    Label(vm.l.t("檢視 / 修改項目", "查看 / 修改项目", "Inspect / Edit"), systemImage: "pencil.circle")
+                                Button { editingProfile = prof } label: {
+                                    Label(vm.l.t("檢視 / 修改", "查看 / 修改", "Edit"), systemImage: "pencil.circle")
                                         .font(.caption2)
                                 }
-                                .buttonStyle(.bordered)
-                                .tint(.orange)
+                                .buttonStyle(.bordered).tint(.orange)
 
                                 Spacer()
-
-                                Button(role: .destructive) {
-                                    vm.deleteProfile(prof)
-                                } label: {
+                                Button(role: .destructive) { vm.deleteProfile(prof) } label: {
                                     Image(systemName: "trash").font(.caption)
                                 }
                             }
@@ -1262,9 +1446,7 @@ struct ProfilesManagerView: View {
                 }
             }
             .sheet(item: $editingProfile) { item in
-                ProfileDetailEditor(profile: item, l: vm.l) { updated in
-                    vm.updateProfile(updated)
-                }
+                ProfileDetailEditor(profile: item, l: vm.l) { vm.updateProfile($0) }
             }
             .alert(backupNote, isPresented: $showBackupAlert) {
                 Button("OK", role: .cancel) {}
@@ -1272,6 +1454,7 @@ struct ProfilesManagerView: View {
         }
     }
 }
+
 struct ProfileDetailEditor: View {
     @State var profile: BuildProfile
     let l: L10n
@@ -1281,16 +1464,14 @@ struct ProfileDetailEditor: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section(header: Text(l.t("基本配置（點擊圖示可單獨複製或貼上）", "基本配置（点击图标可单独复制或贴上）", "Basic Settings (Tap icons to copy/paste)"))) {
+                Section(l.t("基本配置", "基本配置", "Basic Settings")) {
                     editRow(title: "RELEASE_TAG", text: $profile.releaseTag)
                     editRow(title: "TARGET_REPO", text: $profile.targetRepo)
                     Picker(l.t("輸出模式", "输出模式", "Build Mode"), selection: $profile.mode) {
-                        ForEach(BuildMode.allCases) { m in
-                            Text(m.title(l)).tag(m)
-                        }
+                        ForEach(BuildMode.allCases) { m in Text(m.title(l)).tag(m) }
                     }
                 }
-                Section(header: Text(l.t("資源連結與參數（逐項檢視與修改）", "资源链接与参数（逐项查看与修改）", "Asset URLs & Secrets"))) {
+                Section(l.t("資源連結與參數", "资源链接与参数", "Asset URLs & Secrets")) {
                     editRow(title: "GAME_URL_1", text: $profile.gameUrl1)
                     editRow(title: "GAME_URL_2", text: $profile.gameUrl2)
                     editRow(title: "UPDATE_URL", text: $profile.updateUrl)
@@ -1301,15 +1482,9 @@ struct ProfileDetailEditor: View {
             }
             .navigationTitle(profile.releaseTag)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button(l.t("取消", "取消", "Cancel")) { dismiss() }
-                }
+                ToolbarItem(placement: .topBarLeading) { Button(l.t("取消", "取消", "Cancel")) { dismiss() } }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(l.t("儲存修改", "保存修改", "Save")) {
-                        onSave(profile)
-                        dismiss()
-                    }
-                    .bold()
+                    Button(l.t("儲存", "保存", "Save")) { onSave(profile); dismiss() }.bold()
                 }
             }
         }
@@ -1320,86 +1495,96 @@ struct ProfileDetailEditor: View {
             HStack {
                 Text(title).font(.caption).bold().foregroundStyle(.cyan)
                 Spacer()
-                Button {
-                    UIPasteboard.general.string = text.wrappedValue
-                } label: {
-                    Label(l.t("複製", "复制", "Copy"), systemImage: "doc.on.doc")
-                        .font(.caption2)
-                }
-                .buttonStyle(.borderless)
-
+                Button { UIPasteboard.general.string = text.wrappedValue } label: {
+                    Image(systemName: "doc.on.doc").font(.caption)
+                }.buttonStyle(.borderless)
                 Button {
                     if let clip = UIPasteboard.general.string { text.wrappedValue = clip }
                 } label: {
-                    Label(l.t("貼上", "贴上", "Paste"), systemImage: "doc.on.clipboard")
-                        .font(.caption2)
-                }
-                .buttonStyle(.borderless)
+                    Image(systemName: "doc.on.clipboard").font(.caption)
+                }.buttonStyle(.borderless)
             }
-            TextField(title, text: text)
-                .font(.footnote)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
+            TextField(title, text: text).font(.footnote).textInputAutocapitalization(.never).autocorrectionDisabled()
         }
-        .padding(.vertical, 2)
     }
 }
+
 struct GuideSheetView: View {
     let l: L10n
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
-            List {
-                Section(l.t("第一步：建立雙倉庫（公開構建 + 私人成品）", "第一步：建立双仓库（公开构建 + 私人成品）", "Step 1: Dual Repositories Setup")) {
-                    Text(l.t("1. 前往 GitHub 搜尋並 Fork 原作者 LNPANDY/NX2Apple（必須保持 Public 公開，即可免費無限次使用雲端 macOS 算力）。\n2. 另建一個全新私人倉庫（例如 my-builds，務必設為 Private）接收編譯成品。\n3. 提示：若新私人倉庫完全空白，本 App 在啟動構建時會自動為你建立 README.md 初始化，避免報 HTTP 422 錯誤。",
-                             "1. 前往 GitHub 搜索并 Fork 原作者 LNPANDY/NX2Apple（必须保持 Public 公开，即可免费无限次使用云端 macOS 算力）。\n2. 另建一个全新私人仓库（例如 my-builds，务必设为 Private）接收编译成品。\n3. 提示：若新私人仓库完全空白，本 App 在启动构建时会自动为你新建 README.md 初始化，避免报 HTTP 422 错误。",
-                             "1. Fork LNPANDY/NX2Apple on GitHub (keep it Public for free macOS runner minutes).\n2. Create a separate Private repository (e.g. my-builds) to store release files.\n3. Tip: If the new private repo is empty, this app auto-creates a README.md before building to prevent HTTP 422 errors."))
-                        .font(.footnote)
-                }
+            ScrollView {
+                VStack(spacing: 14) {
+                    guideBox(num: "01", icon: "folder.badge.plus", color: .cyan,
+                             title: l.t("建立雙倉庫（公開構建 + 私人成品）", "建立双仓库（公开构建 + 私人成品）", "Dual Repositories Setup"),
+                             items: [
+                                l.t("Fork 原作者 LNPANDY/NX2Apple（保持 Public 享免費算力）。", "Fork 原作者 LNPANDY/NX2Apple（保持 Public 享免费算力）。", "Fork LNPANDY/NX2Apple (keep Public for free runner minutes)."),
+                                l.t("另建 Private 私人倉庫接收成品（若為空倉庫，本 App 會自動初始化）。", "另建 Private 私人仓库接收成品（若为空仓库，本 App 会自动初始化）。", "Create a Private repo for releases (auto-initialized if empty).")
+                             ])
 
-                Section(l.t("第二步：生成 Token 並一鍵部署工作流", "第二步：生成 Token 并一键部署工作流", "Step 2: PAT Token & Workflow Deployment")) {
-                    Text(l.t("• 方案 A（推薦 Fine-grained Token）：在 GitHub Settings -> Developer settings -> Personal access tokens -> Fine-grained tokens 建立，Repository access 同時勾選你的 NX2Apple 與私人成品倉庫；Permissions 必須將 Actions、Contents、Secrets、Workflows 全部設為 Read and write。\n• 方案 B（Classic Token）：勾選 repo 與 workflow 兩大項。\n• 填入 App 第 01 區後，初次使用請按「一鍵部署工作流」自動寫入 3 個雲端編譯腳本。",
-                             "• 方案 A（推荐 Fine-grained Token）：在 GitHub Settings -> Developer settings -> Personal access tokens -> Fine-grained tokens 创建，Repository access 同时勾选你的 NX2Apple 与私人成品仓库；Permissions 必须将 Actions、Contents、Secrets、Workflows 全部设为 Read and write。\n• 方案 B（Classic Token）：勾选 repo 与 workflow 两大项。\n• 填入 App 第 01 区后，初次使用请按“一键部署工作流”自动写入 3 个云端编译脚本。",
-                             "• Option A (Recommended Fine-grained): Grant Repository access to both NX2Apple and your private repo, and set Actions, Contents, Secrets, and Workflows to Read and write.\n• Option B (Classic Token): Check 'repo' and 'workflow'.\n• Save in Section 01 and tap 'Deploy Workflows' on first setup."))
-                        .font(.footnote)
-                }
+                    guideBox(num: "02", icon: "key.fill", color: .purple,
+                             title: l.t("設定 Token 並一鍵部署工作流", "设定 Token 并一键部署工作流", "Token & Deploy Workflows"),
+                             items: [
+                                l.t("Fine-grained Token 需授權上述兩個倉庫，並開啟 Actions / Contents / Secrets / Workflows 讀寫。", "Fine-grained Token 需授权上述两个仓库，并开启 Actions / Contents / Secrets / Workflows 读写。", "Grant repo access & Read/Write for Actions, Contents, Secrets, Workflows."),
+                                l.t("初次使用請按「一鍵部署工作流」自動寫入編譯腳本。", "初次使用请按“一键部署工作流”自动写入编译脚本。", "Tap 'Deploy Workflows' on first setup.")
+                             ])
 
-                Section(l.t("第三步：三種構築模式與標籤緩存規則", "第三步：三种构筑模式与标签缓存规则", "Step 3: Build Modes & Tag Caching")) {
-                    Text(l.t("1. 共享殼熱載入（推薦）：編譯專屬 DmGame.framework 並將預編譯 Metal 著色器合併進 IMG 尾部，配合純淨共享殼統一管理多款遊戲。\n2. 獨立完整包：產出完整 IPA 與分離 IMG，適合 15GB 以上超大型遊戲。\n3. 純淨共享殼主程式：免填任何遊戲連結，一鍵編譯最新乾淨底座 IPA。\n• RELEASE_TAG 規則：不可含空格或特殊符號（請用英數與連字號如 silksong-v1）。每款遊戲使用獨立標籤，雲端自動保留最多 4 款遊戲著色器快取，重跑僅需約 3 分鐘！",
-                             "1. 共享壳热加载（推荐）：编译专属 DmGame.framework 并将预编译 Metal 着色器合并进 IMG 尾部，配合纯净共享壳统一管理多款游戏。\n2. 独立完整包：产出完整 IPA 与分离 IMG，适合 15GB 以上超大型游戏。\n3. 纯净共享壳主程序：免填任何游戏链接，一键编译最新干净底座 IPA。\n• RELEASE_TAG 规则：不可含空格或特殊符号（请用英数与连字符如 silksong-v1）。每款游戏使用独立标签，云端自动保留最多 4 款游戏着色器缓存，重跑仅需约 3 分钟！",
-                             "1. Shared Shell Hotload (Recommended): Compiles DmGame.framework + shader-embedded IMG for multi-game management.\n2. Standalone Package: Full IPA + separate IMG for 15GB+ games.\n3. Clean Shared Shell: Builds clean base IPA without game inputs.\n• RELEASE_TAG: No spaces (use hyphens like silksong-v1). Each tag caches shaders independently (up to 4 games), cutting rebuilds to ~3 mins."))
-                        .font(.footnote)
-                }
+                    guideBox(num: "03", icon: "tag.fill", color: .green,
+                             title: l.t("模式選擇與標籤緩存（3 分鐘極速重編）", "模式选择与标签缓存（3 分钟极速重编）", "Modes & Shader Caching"),
+                             items: [
+                                l.t("共享殼熱載入：完整編譯著色器並合併進 IMG，適合多遊戲管理。", "共享壳热加载：完整编译着色器并合并进 IMG，适合多游戏管理。", "Hotload: Compiles Metal shaders into merged IMG for Shared Shell."),
+                                l.t("RELEASE_TAG 不可含空格（如 silksong-v1），雲端自動保留最多 4 款著色器快取。", "RELEASE_TAG 不可含空格（如 silksong-v1），云端自动保留最多 4 款着色器缓存。", "No spaces in RELEASE_TAG; caches up to 4 games for ~3-min rebuilds.")
+                             ])
 
-                Section(l.t("第四步：檔案直鏈要求與第三方免責聲明", "第四步：文件直链要求与第三方免责声明", "Step 4: Direct Download Links & Disclaimer")) {
-                    Text(l.t("• 必須填入真實檔案直鏈（伺服器可用 curl 直接拉取二進位檔案），請勿貼入需要網頁點擊、倒數計時或掃描驗證的網盤分享頁面（Google Drive / Mega 等網頁連結會導致解壓報錯）。\n• 第三方網盤與託管服務僅作技術相容性測試參考，與本工具無任何關聯或背書；請務必僅使用個人合法擁有的遊戲備份與金鑰，切勿公開傳播受版權保護之檔案。",
-                             "• 必须填入真实文件直链（服务器可用 curl 直接拉取二进制文件），请勿贴入需要网页点击、倒数计时或扫描验证的网盘分享页面（Google Drive / Mega 等网页链接会导致解压报错）。\n• 第三方网盘与托管服务仅作技术兼容性测试参考，与本工具无任何关联或背书；请务必仅使用个人合法拥有的游戏备份与密钥，切勿公开传播受版权保护的文件。",
-                             "• Must be a true direct file download URL fetchable via curl. Web preview/landing pages (like standard Google Drive or Mega links) will fail extraction.\n• Third-party hosting services are mentioned strictly for technical compatibility reference and are unaffiliated. Use only legally owned personal backups and keys."))
-                        .font(.footnote)
-                }
+                    guideBox(num: "04", icon: "link.badge.plus", color: .orange,
+                             title: l.t("直鏈要求與免責聲明", "直链要求与免责声明", "Direct Links & Disclaimer"),
+                             items: [
+                                l.t("必須填入真實檔案直鏈（網頁預覽頁會導致解壓失敗）。", "必须填入真实文件直链（网页预览页会导致解压失败）。", "Use true direct file URLs (web preview pages will fail)."),
+                                l.t("第三方網盤僅作技術測試參考，與本工具無關；請僅使用個人合法備份。", "第三方网盘仅作技术测试参考，与本工具无关；请仅使用个人合法备份。", "Third-party hosts are unaffiliated; use legal backups only.")
+                             ])
 
-                Section(l.t("第五步：手機匯入共享殼與防閃退黃金守則", "第五步：手机导入共享壳与防闪退黄金守则", "Step 5: Importing to Shared Shell & Stability Tips")) {
-                    Text(l.t("1. 下載全部 .7z 分卷至同一資料夾，用 iPhone「檔案」App 點擊 .001 解壓，得到 Frameworks 與 games 兩個資料夾。\n2. 將這兩個資料夾複製貼入「共享殼 App」的 Documents 目錄內（覆蓋合併）。\n3. 首次匯入新遊戲框架時，打開共享殼點擊右上角齒輪設定 -> 匯入你側載使用的 .p12 證書並輸入密碼，系統會在手機本地自動完成框架簽名。\n4. 防閃退提示：在共享殼內切換遊玩另一款不同遊戲前，請先從 iOS 多工後台上滑徹底關閉共享殼 App 再重開，可 100% 避免跨遊戲模組殘留衝突閃退。",
-                             "1. 下载全部 .7z 分卷至同一文件夹，用 iPhone“文件”App 点击 .001 解压，得到 Frameworks 与 games 两个文件夹。\n2. 将这两个文件夹复制贴入“共享壳 App”的 Documents 目录内（覆盖合并）。\n3. 首次导入新游戏框架时，打开共享壳点击右上角齿轮设置 -> 导入你侧载使用的 .p12 证书并输入密码，系统会在手机本地自动完成框架签名。\n4. 防闪退提示：在共享壳内切换游玩另一款不同游戏前，请先从 iOS 多工后台上滑彻底关闭共享壳 App 再重开，可 100% 避免跨游戏模块残留冲突闪退。",
-                             "1. Download all .7z parts into one folder and tap .001 in iOS Files to extract 'Frameworks' and 'games'.\n2. Copy both folders into your Shared Shell App's Documents directory.\n3. Import your .p12 sideload certificate in Shared Shell Settings so the app can sign the game framework locally.\n4. Stability Tip: Force-close the Shared Shell app from iOS App Switcher before switching to a different game to prevent runtime class conflicts."))
-                        .font(.footnote)
+                    guideBox(num: "05", icon: "iphone.and.arrow.forward", color: .pink,
+                             title: l.t("匯入共享殼與防閃退守則", "导入共享壳与防闪退守则", "Import & Stability Rules"),
+                             items: [
+                                l.t("解壓 .001 後將 Frameworks 與 games 貼入共享殼 Documents 目錄。", "解压 .001 后将 Frameworks 与 games 贴入共享壳 Documents 目录。", "Copy extracted Frameworks & games into Shared Shell Documents."),
+                                l.t("首次使用請在共享殼設定匯入 .p12 證書進行本地簽名。", "首次使用请在共享壳设置导入 .p12 证书进行本地签名。", "Import your .p12 certificate in Shared Shell Settings."),
+                                l.t("切換不同遊戲前，請先從 iOS 多工後台上滑徹底關閉共享殼再重開。", "切换不同游戏前，请先从 iOS 多工后台上滑彻底关闭共享壳再重开。", "Force-close Shared Shell app before switching to a different game.")
+                             ])
                 }
-
-                Section(l.t("第六步：歷史配置庫與常見錯誤速查", "第六步：历史配置库与常见错误速查", "Step 6: Saved Profiles & Troubleshooting")) {
-                    Text(l.t("• 歷史配置庫：每次啟動構建會自動保存所有參數，點左上角資料夾圖示可搜尋、單獨複製/修改單一網址或匯出 JSON 備份。\n• HTTP 403 權限不足：檢查 Token 是否已同時勾選構建倉庫與私人成品倉庫，並開啟 Actions/Secrets/Contents/Workflows 寫入權限。\n• HTTP 422 錯誤：檢查 RELEASE_TAG 是否含空格（須用連字號）。\n• 雲端排隊波動：若遇伺服器分配超時，開啟 20 秒自動輪詢會自動幫你重新排隊最多 2 次。",
-                             "• 历史配置库：每次启动构建会自动保存所有参数，点左上角文件夹图标可搜索、单独复制/修改单一网址或导出 JSON 备份。\n• HTTP 403 权限不足：检查 Token 是否已同时勾选构建仓库与私人成品仓库，并开启 Actions/Secrets/Contents/Workflows 写入权限。\n• HTTP 422 错误：检查 RELEASE_TAG 是否含空格（须用连字符）。\n• 云端排队波动：若遇服务器分配超时，开启 20 秒自动轮询会自动帮你重新排队最多 2 次。",
-                             "• Saved Profiles: Every build auto-saves to the top-left folder icon for quick reload, per-field copy/edit, or JSON backup.\n• HTTP 403: Ensure Token has repo access to both repos and Read/Write permissions.\n• HTTP 422: Ensure RELEASE_TAG has no spaces.\n• Runner Queue Glitch: 20s Auto-Poll automatically retries hosted runner queue timeouts up to 2 times."))
-                        .font(.footnote)
-                }
+                .padding()
             }
-            .navigationTitle(l.t("完整使用教學與排錯", "完整使用教学与排错", "Complete User Guide & FAQ"))
+            .background(Color(red: 0.05, green: 0.06, blue: 0.09).ignoresSafeArea())
+            .navigationTitle(l.t("使用教學與排錯", "使用教学与排错", "User Guide & FAQ"))
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(l.t("完成", "完成", "Done")) { dismiss() }
                 }
             }
         }
+    }
+
+    private func guideBox(num: String, icon: String, color: Color, title: String, items: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text(num).font(.caption2).bold()
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(color.opacity(0.25)).foregroundStyle(color).clipShape(Capsule())
+                Image(systemName: icon).foregroundStyle(color)
+                Text(title).font(.subheadline).bold().foregroundStyle(.white)
+            }
+            ForEach(items, id: \.self) { line in
+                HStack(alignment: .top, spacing: 6) {
+                    Text("•").foregroundStyle(color).bold()
+                    Text(line).font(.caption).foregroundStyle(.white.opacity(0.85))
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 14).fill(Color(red: 0.09, green: 0.11, blue: 0.16)))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(color.opacity(0.25), lineWidth: 1))
     }
 }
 

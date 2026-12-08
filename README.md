@@ -35,6 +35,7 @@
 ## Changelog
 
 <!-- CHANGELOG_START -->
+- **v2.2.3** (2026-12-08): Add files via upload
 - **v2.2.2** (2026-12-08): Add files via upload
 - **v2.2.1** (2026-12-08): Update build_app.yml
 - **Shared Shell (v1.5.4)** (2026-12-07): Auto-synced and rebuilt clean Shared Shell IPA from upstream.

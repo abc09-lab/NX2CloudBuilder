@@ -1453,95 +1453,98 @@ struct DownloadsCenterView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section(vm.l.t("官方核心工具（公開發佈）", "官方核心工具（公开发布）", "Official Core Apps (Public)")) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Image(systemName: "app.badge.checkmark.fill").foregroundStyle(.cyan)
-                            Text(vm.builderAppTitle.isEmpty ? "NX2CloudBuilder iOS App" : vm.builderAppTitle)
-                                .font(.subheadline).bold()
-                        }
-                        ForEach(vm.builderAppReleases) { asset in
-                            if let url = URL(string: asset.browser_download_url) {
-                                Link(destination: url) {
-                                    HStack {
-                                        Text(asset.name).font(.caption).foregroundStyle(.cyan)
-                                        Spacer()
-                                        Text(ByteCountFormatter.string(fromByteCount: Int64(asset.size), countStyle: .file))
-                                            .font(.caption2).foregroundStyle(.secondary)
-                                        Image(systemName: "arrow.down.circle.fill").foregroundStyle(.cyan)
-                                    }
-                                }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    TechCard(title: vm.l.t("官方核心工具（公開發佈）", "官方核心工具（公开发布）", "Official Core Apps (Public)"), icon: "app.badge.checkmark.fill") {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Image(systemName: "app.badge.checkmark.fill").foregroundStyle(.cyan)
+                                Text(vm.builderAppTitle.isEmpty ? "NX2CloudBuilder iOS App" : vm.builderAppTitle)
+                                    .font(.subheadline).bold()
                             }
-                        }
-                    }
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Image(systemName: "shippingbox.fill").foregroundStyle(.orange)
-                            Text(vm.shellVersionTitle.isEmpty ? "NX2Apple Shared Shell App" : vm.shellVersionTitle)
-                                .font(.subheadline).bold()
-                        }
-                        Text(vm.l.t("⚠️ 共享殼與熱載入模式仍在持續優化中，建議優先選用獨立完整包",
-                                    "⚠️ 共享壳与热加载模式仍在持续优化中，建议优先选用独立完整包",
-                                    "⚠️ Shared Shell & Hotload are still being improved; Standalone IPA is recommended"))
-                            .font(.caption2).foregroundStyle(.orange)
-                        ForEach(vm.shellReleases) { asset in
-                            if let url = URL(string: asset.browser_download_url) {
-                                Link(destination: url) {
-                                    HStack {
-                                        Text(asset.name).font(.caption).foregroundStyle(.orange)
-                                        Spacer()
-                                        Text(ByteCountFormatter.string(fromByteCount: Int64(asset.size), countStyle: .file))
-                                            .font(.caption2).foregroundStyle(.secondary)
-                                        Image(systemName: "arrow.down.circle.fill").foregroundStyle(.orange)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Section(vm.l.t("私人成品倉庫（依遊戲 Tag 管理與刪除）", "私人成品仓库（依游戏 Tag 管理与删除）", "Private Repo Game Releases")) {
-                    if vm.isLoadingDownloads {
-                        ProgressView()
-                    } else if vm.targetGameReleases.isEmpty {
-                        Text(vm.l.t("暫無遊戲成品或尚未填寫私人成品倉庫", "暂无游戏成品或尚未填写私人成品仓库", "No game releases found in Target Repo"))
-                            .font(.caption).foregroundStyle(.secondary)
-                    } else {
-                        ForEach(vm.targetGameReleases) { rel in
-                            let cleanAssets = rel.assets.filter { !$0.name.lowercased().hasSuffix(".txt") }
-                            VStack(alignment: .leading, spacing: 8) {
-                                HStack {
-                                    Text(rel.tag_name).font(.headline).foregroundStyle(.green)
-                                    Spacer()
-                                    Button(role: .destructive) {
-                                        releaseToDelete = rel
-                                    } label: {
-                                        Label(vm.l.t("刪除雲端成品", "删除云端成品", "Delete"), systemImage: "trash")
-                                            .font(.caption2)
-                                    }
-                                    .buttonStyle(.borderless)
-                                }
-                                ForEach(cleanAssets) { asset in
-                                    if let url = URL(string: asset.browser_download_url) {
-                                        Link(destination: url) {
-                                            HStack {
-                                                Image(systemName: "arrow.down.doc.fill").foregroundStyle(.green)
-                                                Text(asset.name).font(.caption).lineLimit(1)
-                                                Spacer()
-                                                Text(ByteCountFormatter.string(fromByteCount: Int64(asset.size), countStyle: .file))
-                                                    .font(.caption2).foregroundStyle(.secondary)
-                                            }
-                                            .padding(.vertical, 3)
+                            ForEach(vm.builderAppReleases) { asset in
+                                if let url = URL(string: asset.browser_download_url) {
+                                    Link(destination: url) {
+                                        HStack {
+                                            Text(asset.name).font(.caption).foregroundStyle(.cyan)
+                                            Spacer()
+                                            Text(ByteCountFormatter.string(fromByteCount: Int64(asset.size), countStyle: .file))
+                                                .font(.caption2).foregroundStyle(.secondary)
+                                            Image(systemName: "arrow.down.circle.fill").foregroundStyle(.cyan)
                                         }
                                     }
                                 }
                             }
-                            .padding(.vertical, 4)
+                        }
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Image(systemName: "shippingbox.fill").foregroundStyle(.orange)
+                                Text(vm.shellVersionTitle.isEmpty ? "NX2Apple Shared Shell App" : vm.shellVersionTitle)
+                                    .font(.subheadline).bold()
+                            }
+                            Text(vm.l.t("⚠️ 共享殼與熱載入模式仍在持續優化中，建議優先選用獨立完整包",
+                                        "⚠️ 共享壳与热加载模式仍在持续优化中，建议优先选用独立完整包",
+                                        "⚠️ Shared Shell & Hotload are still being improved; Standalone IPA is recommended"))
+                                .font(.caption2).foregroundStyle(.orange)
+                            ForEach(vm.shellReleases) { asset in
+                                if let url = URL(string: asset.browser_download_url) {
+                                    Link(destination: url) {
+                                        HStack {
+                                            Text(asset.name).font(.caption).foregroundStyle(.orange)
+                                            Spacer()
+                                            Text(ByteCountFormatter.string(fromByteCount: Int64(asset.size), countStyle: .file))
+                                                .font(.caption2).foregroundStyle(.secondary)
+                                            Image(systemName: "arrow.down.circle.fill").foregroundStyle(.orange)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    TechCard(title: vm.l.t("私人成品倉庫（依遊戲 Tag 管理與刪除）", "私人成品仓库（依游戏 Tag 管理与删除）", "Private Repo Game Releases"), icon: "archivebox.fill") {
+                        if vm.isLoadingDownloads {
+                            ProgressView()
+                        } else if vm.targetGameReleases.isEmpty {
+                            Text(vm.l.t("暫無遊戲成品或尚未填寫私人成品倉庫", "暂无游戏成品或尚未填写私人成品仓库", "No game releases found in Target Repo"))
+                                .font(.caption).foregroundStyle(.secondary)
+                        } else {
+                            ForEach(vm.targetGameReleases) { rel in
+                                let cleanAssets = rel.assets.filter { !$0.name.lowercased().hasSuffix(".txt") }
+                                VStack(alignment: .leading, spacing: 8) {
+                                    HStack {
+                                        Text(rel.tag_name).font(.headline).foregroundStyle(.green)
+                                        Spacer()
+                                        Button(role: .destructive) {
+                                            releaseToDelete = rel
+                                        } label: {
+                                            Label(vm.l.t("刪除雲端成品", "删除云端成品", "Delete"), systemImage: "trash")
+                                                .font(.caption2)
+                                        }
+                                        .buttonStyle(.borderless)
+                                    }
+                                    ForEach(cleanAssets) { asset in
+                                        if let url = URL(string: asset.browser_download_url) {
+                                            Link(destination: url) {
+                                                HStack {
+                                                    Image(systemName: "arrow.down.doc.fill").foregroundStyle(.green)
+                                                    Text(asset.name).font(.caption).lineLimit(1)
+                                                    Spacer()
+                                                    Text(ByteCountFormatter.string(fromByteCount: Int64(asset.size), countStyle: .file))
+                                                        .font(.caption2).foregroundStyle(.secondary)
+                                                }
+                                                .padding(.vertical, 3)
+                                            }
+                                        }
+                                    }
+                                }
+                                .padding(.vertical, 4)
+                            }
                         }
                     }
                 }
+                .padding()
             }
             .navigationTitle(vm.l.t("下載與成品管理", "下载与成品管理", "Downloads & Releases"))
             .toolbar {

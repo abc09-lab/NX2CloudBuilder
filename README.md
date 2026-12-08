@@ -35,6 +35,7 @@
 ## Changelog
 
 <!-- CHANGELOG_START -->
+- **v2.3.1** (2026-12-08): Add files via upload
 - **v2.3.0** (2026-12-08): Add files via upload
 - **v2.2.3** (2026-12-08): Add files via upload
 - **v2.2.2** (2026-12-08): Add files via upload

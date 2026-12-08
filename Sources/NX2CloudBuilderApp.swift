@@ -500,13 +500,17 @@ class BuilderViewModel: ObservableObject {
             }
 
             statusLog = l.t("4/4 正在點火啟動雲端 macOS ARM64 編譯...", "4/4 正在点火启动云端 macOS ARM64 编译...", "4/4 Dispatching cloud macOS ARM64 runner...")
+            let prevMaxId = allBuildRuns.map(\.id).max() ?? 0
             try await triggerWorkflow(fileName: selectedMode.rawValue)
             statusLog = l.t("已成功點火！雲端 Mac 正在編譯中（已保存配置）", "已成功点火！云端 Mac 正在编译中（已保存配置）", "Build started! Profile auto-saved")
-            try? await Task.sleep(nanoseconds: 2_500_000_000)
-            await refreshStatus()
-            if let newest = allBuildRuns.first(where: { ($0.path ?? "").hasSuffix(selectedMode.rawValue) }) {
-                let tagToBind = selectedMode == .shellOnly ? "nx2apple-shell" : cleanTag
-                bindTagToRun(runId: newest.id, tag: tagToBind)
+            let tagToBind = selectedMode == .shellOnly ? "nx2apple-shell" : cleanTag
+            for _ in 0..<4 {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                await refreshStatus()
+                if let newest = allBuildRuns.first(where: { $0.id > prevMaxId && ($0.path ?? "").hasSuffix(selectedMode.rawValue) }) {
+                    bindTagToRun(runId: newest.id, tag: tagToBind)
+                    break
+                }
             }
             startPollingIfNeeded()
         } catch {

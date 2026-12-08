@@ -7,4 +7,4 @@ Documents/
 │     ├─ .titleid
 │     └─ env.txt
 └─ dm‑work/build/cache/metal_shader_cache/
-   └─ b‑xxxxxx/ → 全套 *.metallib
+   └─ b‑xxxxxx/ → 一大堆 *.metallib

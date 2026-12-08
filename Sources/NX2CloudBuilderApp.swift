@@ -1233,12 +1233,23 @@ struct RunRowView: View {
     let run: WorkflowRun
     var vm: BuilderViewModel
 
+    private func formatLocalTime(_ iso: String) -> String {
+        let f = ISO8601DateFormatter()
+        if let date = f.date(from: iso) {
+            let out = DateFormatter()
+            out.timeZone = .current
+            out.dateFormat = "yyyy-MM-dd HH:mm:ss"
+            return out.string(from: date)
+        }
+        return iso.replacingOccurrences(of: "T", with: " ").replacingOccurrences(of: "Z", with: "")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(run.name ?? "Workflow").font(.footnote).bold().foregroundStyle(.white)
-                    Text(run.created_at.replacingOccurrences(of: "T", with: " ").replacingOccurrences(of: "Z", with: ""))
+                    Text(formatLocalTime(run.created_at))
                         .font(.caption2).foregroundStyle(.secondary)
                 }
                 Spacer()

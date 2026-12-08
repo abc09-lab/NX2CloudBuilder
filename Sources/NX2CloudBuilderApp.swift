@@ -1351,23 +1351,49 @@ struct GuideSheetView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section(l.t("1 · 倉庫與 Token", "1 · 仓库与 Token", "1 · Repos & Token")) {
-                    Text(l.t("Fork 原作者 LNPANDY/NX2Apple (Public)，另建 Private 成品倉庫。填入支援 repo/workflow 的 PAT Token 後點「一鍵部署工作流」。",
-                             "Fork 原作者 LNPANDY/NX2Apple (Public)，另建 Private 成品仓库。填入支持 repo/workflow 的 PAT Token 后点“一键部署工作流”。",
-                             "Fork LNPANDY/NX2Apple (Public) & create a Private release repo. Save PAT Token & tap Deploy Workflows."))
+                Section(l.t("第一步：建立雙倉庫（公開構建 + 私人成品）", "第一步：建立双仓库（公开构建 + 私人成品）", "Step 1: Dual Repositories Setup")) {
+                    Text(l.t("1. 前往 GitHub 搜尋並 Fork 原作者 LNPANDY/NX2Apple（必須保持 Public 公開，即可免費無限次使用雲端 macOS 算力）。\n2. 另建一個全新私人倉庫（例如 my-builds，務必設為 Private）接收編譯成品。\n3. 提示：若新私人倉庫完全空白，本 App 在啟動構建時會自動為你建立 README.md 初始化，避免報 HTTP 422 錯誤。",
+                             "1. 前往 GitHub 搜索并 Fork 原作者 LNPANDY/NX2Apple（必须保持 Public 公开，即可免费无限次使用云端 macOS 算力）。\n2. 另建一个全新私人仓库（例如 my-builds，务必设为 Private）接收编译成品。\n3. 提示：若新私人仓库完全空白，本 App 在启动构建时会自动为你新建 README.md 初始化，避免报 HTTP 422 错误。",
+                             "1. Fork LNPANDY/NX2Apple on GitHub (keep it Public for free macOS runner minutes).\n2. Create a separate Private repository (e.g. my-builds) to store release files.\n3. Tip: If the new private repo is empty, this app auto-creates a README.md before building to prevent HTTP 422 errors."))
+                        .font(.footnote)
                 }
-                Section(l.t("2 · 直鏈限制與免責", "2 · 直链限制与免责", "2 · Direct Links & Notice")) {
-                    Text(l.t("必須使用真實直鏈（避免需要網頁點擊或掃描確認的網盤分享頁）。第三方託管服務僅作技術相容性測試參考，與本工具無關，請僅使用個人合法備份。",
-                             "必须使用真实直链（避免需要网页点击或扫描确认的网盘分享页）。第三方托管服务仅作技术兼容性测试参考，与本工具无关，请仅使用个人合法备份。",
-                             "Use true direct file links (landing pages fail). Third-party hosts are unaffiliated technical references; use legal backups only."))
+
+                Section(l.t("第二步：生成 Token 並一鍵部署工作流", "第二步：生成 Token 并一键部署工作流", "Step 2: PAT Token & Workflow Deployment")) {
+                    Text(l.t("• 方案 A（推薦 Fine-grained Token）：在 GitHub Settings -> Developer settings -> Personal access tokens -> Fine-grained tokens 建立，Repository access 同時勾選你的 NX2Apple 與私人成品倉庫；Permissions 必須將 Actions、Contents、Secrets、Workflows 全部設為 Read and write。\n• 方案 B（Classic Token）：勾選 repo 與 workflow 兩大項。\n• 填入 App 第 01 區後，初次使用請按「一鍵部署工作流」自動寫入 3 個雲端編譯腳本。",
+                             "• 方案 A（推荐 Fine-grained Token）：在 GitHub Settings -> Developer settings -> Personal access tokens -> Fine-grained tokens 创建，Repository access 同时勾选你的 NX2Apple 与私人成品仓库；Permissions 必须将 Actions、Contents、Secrets、Workflows 全部设为 Read and write。\n• 方案 B（Classic Token）：勾选 repo 与 workflow 两大项。\n• 填入 App 第 01 区后，初次使用请按“一键部署工作流”自动写入 3 个云端编译脚本。",
+                             "• Option A (Recommended Fine-grained): Grant Repository access to both NX2Apple and your private repo, and set Actions, Contents, Secrets, and Workflows to Read and write.\n• Option B (Classic Token): Check 'repo' and 'workflow'.\n• Save in Section 01 and tap 'Deploy Workflows' on first setup."))
+                        .font(.footnote)
                 }
-                Section(l.t("3 · 共享殼匯入與避坑指南", "3 · 共享壳导入与避坑指南", "3 · Shared Shell & Tips")) {
-                    Text(l.t("• 匯入 Frameworks 與 games 後，請先至共享殼設定匯入 .p12 證書進行本地簽名。\n• 切換不同遊戲前，請先上滑徹底關閉共享殼後台再重開，避免跨遊戲框架殘留閃退。\n• 每次啟動會自動記憶配置至左上角資料夾分頁。",
-                             "• 导入 Frameworks 与 games 后，请先至共享壳设置导入 .p12 证书进行本地签名。\n• 切换不同游戏前，请先上滑彻底关闭共享壳后台再重开，避免跨游戏框架残留闪退。\n• 每次启动会自动记忆配置至左上角文件夹分页。",
-                             "• Import your .p12 certificate in Shared Shell Settings to sign Frameworks locally.\n• Force-close the Shared Shell app before switching to a different game.\n• Builds auto-save to the top-left Profiles manager."))
+
+                Section(l.t("第三步：三種構築模式與標籤緩存規則", "第三步：三种构筑模式与标签缓存规则", "Step 3: Build Modes & Tag Caching")) {
+                    Text(l.t("1. 共享殼熱載入（推薦）：編譯專屬 DmGame.framework 並將預編譯 Metal 著色器合併進 IMG 尾部，配合純淨共享殼統一管理多款遊戲。\n2. 獨立完整包：產出完整 IPA 與分離 IMG，適合 15GB 以上超大型遊戲。\n3. 純淨共享殼主程式：免填任何遊戲連結，一鍵編譯最新乾淨底座 IPA。\n• RELEASE_TAG 規則：不可含空格或特殊符號（請用英數與連字號如 silksong-v1）。每款遊戲使用獨立標籤，雲端自動保留最多 4 款遊戲著色器快取，重跑僅需約 3 分鐘！",
+                             "1. 共享壳热加载（推荐）：编译专属 DmGame.framework 并将预编译 Metal 着色器合并进 IMG 尾部，配合纯净共享壳统一管理多款游戏。\n2. 独立完整包：产出完整 IPA 与分离 IMG，适合 15GB 以上超大型游戏。\n3. 纯净共享壳主程序：免填任何游戏链接，一键编译最新干净底座 IPA。\n• RELEASE_TAG 规则：不可含空格或特殊符号（请用英数与连字符如 silksong-v1）。每款游戏使用独立标签，云端自动保留最多 4 款游戏着色器缓存，重跑仅需约 3 分钟！",
+                             "1. Shared Shell Hotload (Recommended): Compiles DmGame.framework + shader-embedded IMG for multi-game management.\n2. Standalone Package: Full IPA + separate IMG for 15GB+ games.\n3. Clean Shared Shell: Builds clean base IPA without game inputs.\n• RELEASE_TAG: No spaces (use hyphens like silksong-v1). Each tag caches shaders independently (up to 4 games), cutting rebuilds to ~3 mins."))
+                        .font(.footnote)
+                }
+
+                Section(l.t("第四步：檔案直鏈要求與第三方免責聲明", "第四步：文件直链要求与第三方免责声明", "Step 4: Direct Download Links & Disclaimer")) {
+                    Text(l.t("• 必須填入真實檔案直鏈（伺服器可用 curl 直接拉取二進位檔案），請勿貼入需要網頁點擊、倒數計時或掃描驗證的網盤分享頁面（Google Drive / Mega 等網頁連結會導致解壓報錯）。\n• 第三方網盤與託管服務僅作技術相容性測試參考，與本工具無任何關聯或背書；請務必僅使用個人合法擁有的遊戲備份與金鑰，切勿公開傳播受版權保護之檔案。",
+                             "• 必须填入真实文件直链（服务器可用 curl 直接拉取二进制文件），请勿贴入需要网页点击、倒数计时或扫描验证的网盘分享页面（Google Drive / Mega 等网页链接会导致解压报错）。\n• 第三方网盘与托管服务仅作技术兼容性测试参考，与本工具无任何关联或背书；请务必仅使用个人合法拥有的游戏备份与密钥，切勿公开传播受版权保护的文件。",
+                             "• Must be a true direct file download URL fetchable via curl. Web preview/landing pages (like standard Google Drive or Mega links) will fail extraction.\n• Third-party hosting services are mentioned strictly for technical compatibility reference and are unaffiliated. Use only legally owned personal backups and keys."))
+                        .font(.footnote)
+                }
+
+                Section(l.t("第五步：手機匯入共享殼與防閃退黃金守則", "第五步：手机导入共享壳与防闪退黄金守则", "Step 5: Importing to Shared Shell & Stability Tips")) {
+                    Text(l.t("1. 下載全部 .7z 分卷至同一資料夾，用 iPhone「檔案」App 點擊 .001 解壓，得到 Frameworks 與 games 兩個資料夾。\n2. 將這兩個資料夾複製貼入「共享殼 App」的 Documents 目錄內（覆蓋合併）。\n3. 首次匯入新遊戲框架時，打開共享殼點擊右上角齒輪設定 -> 匯入你側載使用的 .p12 證書並輸入密碼，系統會在手機本地自動完成框架簽名。\n4. 防閃退提示：在共享殼內切換遊玩另一款不同遊戲前，請先從 iOS 多工後台上滑徹底關閉共享殼 App 再重開，可 100% 避免跨遊戲模組殘留衝突閃退。",
+                             "1. 下载全部 .7z 分卷至同一文件夹，用 iPhone“文件”App 点击 .001 解压，得到 Frameworks 与 games 两个文件夹。\n2. 将这两个文件夹复制贴入“共享壳 App”的 Documents 目录内（覆盖合并）。\n3. 首次导入新游戏框架时，打开共享壳点击右上角齿轮设置 -> 导入你侧载使用的 .p12 证书并输入密码，系统会在手机本地自动完成框架签名。\n4. 防闪退提示：在共享壳内切换游玩另一款不同游戏前，请先从 iOS 多工后台上滑彻底关闭共享壳 App 再重开，可 100% 避免跨游戏模块残留冲突闪退。",
+                             "1. Download all .7z parts into one folder and tap .001 in iOS Files to extract 'Frameworks' and 'games'.\n2. Copy both folders into your Shared Shell App's Documents directory.\n3. Import your .p12 sideload certificate in Shared Shell Settings so the app can sign the game framework locally.\n4. Stability Tip: Force-close the Shared Shell app from iOS App Switcher before switching to a different game to prevent runtime class conflicts."))
+                        .font(.footnote)
+                }
+
+                Section(l.t("第六步：歷史配置庫與常見錯誤速查", "第六步：历史配置库与常见错误速查", "Step 6: Saved Profiles & Troubleshooting")) {
+                    Text(l.t("• 歷史配置庫：每次啟動構建會自動保存所有參數，點左上角資料夾圖示可搜尋、單獨複製/修改單一網址或匯出 JSON 備份。\n• HTTP 403 權限不足：檢查 Token 是否已同時勾選構建倉庫與私人成品倉庫，並開啟 Actions/Secrets/Contents/Workflows 寫入權限。\n• HTTP 422 錯誤：檢查 RELEASE_TAG 是否含空格（須用連字號）。\n• 雲端排隊波動：若遇伺服器分配超時，開啟 20 秒自動輪詢會自動幫你重新排隊最多 2 次。",
+                             "• 历史配置库：每次启动构建会自动保存所有参数，点左上角文件夹图标可搜索、单独复制/修改单一网址或导出 JSON 备份。\n• HTTP 403 权限不足：检查 Token 是否已同时勾选构建仓库与私人成品仓库，并开启 Actions/Secrets/Contents/Workflows 写入权限。\n• HTTP 422 错误：检查 RELEASE_TAG 是否含空格（须用连字符）。\n• 云端排队波动：若遇服务器分配超时，开启 20 秒自动轮询会自动帮你重新排队最多 2 次。",
+                             "• Saved Profiles: Every build auto-saves to the top-left folder icon for quick reload, per-field copy/edit, or JSON backup.\n• HTTP 403: Ensure Token has repo access to both repos and Read/Write permissions.\n• HTTP 422: Ensure RELEASE_TAG has no spaces.\n• Runner Queue Glitch: 20s Auto-Poll automatically retries hosted runner queue timeouts up to 2 times."))
+                        .font(.footnote)
                 }
             }
-            .navigationTitle(l.t("使用教學與排錯", "使用教学与排错", "User Guide & FAQ"))
+            .navigationTitle(l.t("完整使用教學與排錯", "完整使用教学与排错", "Complete User Guide & FAQ"))
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(l.t("完成", "完成", "Done")) { dismiss() }

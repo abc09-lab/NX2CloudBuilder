@@ -2,7 +2,7 @@ import SwiftUI
 import Security
 import TweetNacl
 
-let kCurrentAppVersion = "2.4.0"
+let kCurrentAppVersion = "2.5.0"
 
 @main
 struct NX2CloudBuilderApp: App {
@@ -33,8 +33,8 @@ struct L10n {
 }
 
 enum BuildMode: String, CaseIterable, Identifiable, Codable {
-    case hotload = "build_nx2apple2.yml"
     case standalone = "build_nx2apple.yml"
+    case hotload = "build_nx2apple2.yml"
     case shellOnly = "build_nx2apple_shell.yml"
     var id: String { rawValue }
 
@@ -42,33 +42,25 @@ enum BuildMode: String, CaseIterable, Identifiable, Codable {
         self == .hotload || self == .standalone
     }
 
-    var workflowKeyword: String {
-        switch self {
-        case .hotload: return "hotload"
-        case .standalone: return "standalone"
-        case .shellOnly: return "shell"
-        }
-    }
-
     func title(_ l: L10n) -> String {
         switch self {
-        case .hotload:
-            return l.t("共享殼熱載入 (Framework + 合併IMG)", "共享壳热加载 (Framework + 合并IMG)", "Shared Shell Hotload (Framework + Merged IMG)")
         case .standalone:
-            return l.t("獨立完整包 (完整IPA + 分離IMG)", "独立完整包 (完整IPA + 分离IMG)", "Standalone Package (IPA + Separate IMG)")
+            return l.t("獨立完整包 (已實測穩定 · 推薦)", "独立完整包 (已实测稳定 · 推荐)", "Standalone Package (Tested & Stable)")
+        case .hotload:
+            return l.t("共享殼熱載入 (持續優化中)", "共享壳热加载 (持续优化中)", "Shared Shell Hotload (Beta / Optimizing)")
         case .shellOnly:
-            return l.t("純淨共享殼主程式 (無遊戲底座IPA)", "纯净共享壳主程序 (无游戏底座IPA)", "Clean Shared Shell App (Base Shell IPA)")
+            return l.t("純淨共享殼主程式 (持續優化中)", "纯净共享壳主程序 (持续优化中)", "Clean Shared Shell App (Beta)")
         }
     }
 
     func subtitle(_ l: L10n) -> String {
         switch self {
-        case .hotload:
-            return l.t("完整編譯著色器並合併至 IMG，適合多遊戲共享殼", "完整编译着色器并合并至 IMG，适合多游戏共享壳", "Compiles full Metal shaders into merged IMG for Shared Shell")
         case .standalone:
-            return l.t("適合 15GB+ 超大型遊戲，直接匯入 LiveContainer", "适合 15GB+ 超大型游戏，直接导入 LiveContainer", "Best for 15GB+ games, import directly into LiveContainer")
+            return l.t("✅ 已實機驗證 100% 滿畫質運行！產出完整 IPA + 分離 IMG", "✅ 已实机验证 100% 满画质运行！产出完整 IPA + 分离 IMG", "✅ Verified 100% working! Outputs full IPA + separate IMG")
+        case .hotload:
+            return l.t("⚠️ 共享殼與框架模式仍在持續優化中，建議優先使用獨立完整包", "⚠️ 共享壳与框架模式仍在持续优化中，建议优先使用独立完整包", "⚠️ Shared Shell & framework mode is still being refined")
         case .shellOnly:
-            return l.t("僅編譯最新乾淨共享殼底座，不需填入任何遊戲連結", "仅编译最新干净共享壳底座，不需填入任何游戏链接", "Builds clean shell base IPA without any game files")
+            return l.t("⚠️ 僅編譯共享殼底座（目前仍在持續完善簽名與載入相容性）", "⚠️ 仅编译共享壳底座（目前仍在持续完善签名与加载兼容性）", "⚠️ Base shell IPA only (compatibility still in progress)")
         }
     }
 }
@@ -104,9 +96,11 @@ struct ReleaseAsset: Codable, Identifiable {
     let browser_download_url: String
 }
 
-struct GitHubRelease: Codable {
+struct GitHubRelease: Codable, Identifiable {
+    let id: Int
     let tag_name: String
     let name: String?
+    let published_at: String?
     let assets: [ReleaseAsset]
 }
 
@@ -122,8 +116,9 @@ class BuilderViewModel: ObservableObject {
     @AppStorage("builderRepo") var builderRepo = "abc09-lab/NX2Apple"
     @AppStorage("targetRepo") var targetRepo = ""
     @AppStorage("savedReposJSON") var savedReposJSON = "[]"
+    @AppStorage("runTagMapJSON") var runTagMapJSON = "{}"
     @AppStorage("releaseTag") var releaseTag = "game-new"
-    @AppStorage("selectedMode") var selectedMode: BuildMode = .hotload
+    @AppStorage("selectedMode") var selectedMode: BuildMode = .standalone
 
     @Published var githubToken = ""
     @Published var gameUrl1 = ""
@@ -141,6 +136,14 @@ class BuilderViewModel: ObservableObject {
     @Published var latestAssets: [ReleaseAsset] = []
     @Published var savedProfiles: [BuildProfile] = []
     @Published var savedRepos: [String] = []
+    @Published var runTagMap: [String: String] = [:]
+
+    @Published var shellReleases: [ReleaseAsset] = []
+    @Published var shellVersionTitle = ""
+    @Published var builderAppReleases: [ReleaseAsset] = []
+    @Published var builderAppTitle = ""
+    @Published var targetGameReleases: [GitHubRelease] = []
+    @Published var isLoadingDownloads = false
 
     @Published var remoteAppVersion: String? = nil
     @Published var updateDownloadUrl: String? = nil
@@ -152,14 +155,8 @@ class BuilderViewModel: ObservableObject {
     var l: L10n { L10n(lang: appLang) }
 
     var filteredRuns: [WorkflowRun] {
-        let relevant = allRuns.filter { run in
-            let p = (run.path ?? "").lowercased()
-            return p.contains("build_nx2apple")
-        }
-        let matchingMode = relevant.filter { run in
-            let p = (run.path ?? "").lowercased()
-            return p.hasSuffix(selectedMode.rawValue.lowercased())
-        }
+        let relevant = allRuns.filter { ($0.path ?? "").lowercased().contains("build_nx2apple") }
+        let matchingMode = relevant.filter { ($0.path ?? "").lowercased().hasSuffix(selectedMode.rawValue.lowercased()) }
         return matchingMode.isEmpty ? Array(relevant.prefix(2)) : Array(matchingMode.prefix(2))
     }
 
@@ -185,7 +182,37 @@ class BuilderViewModel: ObservableObject {
     init() {
         githubToken = KeychainHelper.load(key: "gh_pat") ?? ""
         loadRepos()
+        loadRunTagMap()
         loadProfiles()
+    }
+
+    func loadRunTagMap() {
+        if let data = runTagMapJSON.data(using: .utf8),
+           let dict = try? JSONDecoder().decode([String: String].self, from: data) {
+            self.runTagMap = dict
+        }
+    }
+
+    func bindTagToRun(runId: Int, tag: String) {
+        guard !tag.isEmpty else { return }
+        runTagMap[String(runId)] = tag
+        if runTagMap.count > 60 {
+            let keys = Array(runTagMap.keys.sorted().prefix(20))
+            for k in keys { runTagMap.removeValue(forKey: k) }
+        }
+        if let data = try? JSONEncoder().encode(runTagMap),
+           let str = String(data: data, encoding: .utf8) {
+            runTagMapJSON = str
+        }
+    }
+
+    func tagForRun(_ run: WorkflowRun) -> String? {
+        if let mapped = runTagMap[String(run.id)], !mapped.isEmpty {
+            return mapped
+        }
+        let p = (run.path ?? "").lowercased()
+        if p.hasSuffix("build_nx2apple_shell.yml") { return "nx2apple-shell" }
+        return nil
     }
 
     func loadRepos() {
@@ -223,9 +250,7 @@ class BuilderViewModel: ObservableObject {
         }
         self.savedProfiles = list.sorted { $0.updatedAt > $1.updatedAt }
         for p in savedProfiles where !p.targetRepo.isEmpty {
-            if !savedRepos.contains(p.targetRepo) {
-                savedRepos.append(p.targetRepo)
-            }
+            if !savedRepos.contains(p.targetRepo) { savedRepos.append(p.targetRepo) }
         }
     }
 
@@ -477,14 +502,48 @@ class BuilderViewModel: ObservableObject {
             statusLog = l.t("4/4 正在點火啟動雲端 macOS ARM64 編譯...", "4/4 正在点火启动云端 macOS ARM64 编译...", "4/4 Dispatching cloud macOS ARM64 runner...")
             try await triggerWorkflow(fileName: selectedMode.rawValue)
             statusLog = l.t("已成功點火！雲端 Mac 正在編譯中（已保存配置）", "已成功点火！云端 Mac 正在编译中（已保存配置）", "Build started! Profile auto-saved")
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
             await refreshStatus()
+            if let newest = allBuildRuns.first(where: { ($0.path ?? "").hasSuffix(selectedMode.rawValue) }) {
+                let tagToBind = selectedMode == .shellOnly ? "nx2apple-shell" : cleanTag
+                bindTagToRun(runId: newest.id, tag: tagToBind)
+            }
             startPollingIfNeeded()
         } catch {
             let msg = error.localizedDescription
             statusLog = l.t("錯誤：", "错误：", "Error: ") + msg
             diagnosticMessage = diagnoseError(text: msg)
         }
+    }
+
+    func cancelWorkflow(runId: Int) async {
+        statusLog = l.t("正在發送取消任務指令...", "正在发送取消任务指令...", "Cancelling workflow run...")
+        if let url = URL(string: "\(apiRoot)/\(builderRepo)/actions/runs/\(runId)/cancel") {
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            _ = try? await authorizedRequest(request: req)
+        }
+        try? await Task.sleep(nanoseconds: 3_000_000_000)
+        await refreshStatus()
+        if let target = allRuns.first(where: { $0.id == runId }), target.status == "queued" {
+            if let delUrl = URL(string: "\(apiRoot)/\(builderRepo)/actions/runs/\(runId)") {
+                var dreq = URLRequest(url: delUrl)
+                dreq.httpMethod = "DELETE"
+                _ = try? await authorizedRequest(request: dreq)
+            }
+            statusLog = l.t("排隊卡死任務已移除", "排队卡死任务已移除", "Stuck queued run removed")
+            await refreshStatus()
+        } else {
+            statusLog = l.t("任務已取消", "任务已取消", "Workflow cancelled")
+        }
+    }
+
+    func retryWorkflow(runId: Int) async {
+        statusLog = l.t("正在重新啟動該構築任務...", "正在重新启动该构筑任务...", "Re-running workflow...")
+        await rerunWorkflow(runId: runId)
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        await refreshStatus()
+        startPollingIfNeeded()
     }
 
     func startPollingIfNeeded() {
@@ -567,6 +626,65 @@ class BuilderViewModel: ObservableObject {
         }
     }
 
+    func loadAllDownloads() async {
+        isLoadingDownloads = true
+        defer { isLoadingDownloads = false }
+
+        if let url = URL(string: "\(apiRoot)/abc09-lab/NX2CloudBuilder/releases/tags/cloud-builder-app"),
+           let (data, resp) = try? await publicOrAuthRequest(url: url),
+           (resp as? HTTPURLResponse)?.statusCode == 200,
+           let rel = try? JSONDecoder().decode(GitHubRelease.self, from: data) {
+            self.builderAppTitle = rel.name ?? rel.tag_name
+            self.builderAppReleases = rel.assets.filter { !$0.name.lowercased().hasSuffix(".txt") }
+        }
+
+        if let url = URL(string: "\(apiRoot)/abc09-lab/NX2CloudBuilder/releases/tags/nx2apple-shell"),
+           let (data, resp) = try? await publicOrAuthRequest(url: url),
+           (resp as? HTTPURLResponse)?.statusCode == 200,
+           let rel = try? JSONDecoder().decode(GitHubRelease.self, from: data) {
+            self.shellVersionTitle = rel.name ?? rel.tag_name
+            self.shellReleases = rel.assets.filter { !$0.name.lowercased().hasSuffix(".txt") }
+        }
+
+        let cleanTarget = targetRepo.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleanTarget.isEmpty, !githubToken.isEmpty,
+           let url = URL(string: "\(apiRoot)/\(cleanTarget)/releases?per_page=30"),
+           let (data, resp) = try? await authorizedRequest(url: url),
+           (resp as? HTTPURLResponse)?.statusCode == 200,
+           let list = try? JSONDecoder().decode([GitHubRelease].self, from: data) {
+
+            self.targetGameReleases = list
+        } else {
+            self.targetGameReleases = []
+        }
+    }
+
+    func deleteTargetRelease(_ rel: GitHubRelease) async {
+        let cleanTarget = targetRepo.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanTarget.isEmpty, !githubToken.isEmpty else { return }
+        if let url = URL(string: "\(apiRoot)/\(cleanTarget)/releases/\(rel.id)") {
+            var req = URLRequest(url: url)
+            req.httpMethod = "DELETE"
+            _ = try? await authorizedRequest(request: req)
+        }
+        if let tagUrl = URL(string: "\(apiRoot)/\(cleanTarget)/git/refs/tags/\(rel.tag_name)") {
+            var treq = URLRequest(url: tagUrl)
+            treq.httpMethod = "DELETE"
+            _ = try? await authorizedRequest(request: treq)
+        }
+        await loadAllDownloads()
+        await refreshStatus()
+    }
+
+    private func publicOrAuthRequest(url: URL) async throws -> (Data, URLResponse) {
+        var req = URLRequest(url: url)
+        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        if !githubToken.isEmpty {
+            req.setValue("Bearer \(githubToken)", forHTTPHeaderField: "Authorization")
+        }
+        return try await URLSession.shared.data(for: req)
+    }
+
     func inspectRunFailure(_ run: WorkflowRun) async {
         diagnosticMessage = l.t("正在拉取失敗任務日誌分析原因...", "正在拉取失败任务日志分析原因...", "Analyzing failed workflow logs...")
         do {
@@ -599,9 +717,9 @@ class BuilderViewModel: ObservableObject {
     func diagnoseError(text: String) -> String {
         let low = text.lowercased()
         if low.contains("not acquired by runner") || low.contains("internal server error") {
-            return l.t("【雲端伺服器排隊波動】GitHub macOS 機器分配超時，系統會自動重試或請直接重跑一次即可。",
-                       "【云端服务器排队波动】GitHub macOS 机器分配超时，系统会自动重试或请直接重跑一次即可。",
-                       "[GitHub Runner Queue Glitch] Hosted macOS runner timed out acquiring a machine. Auto-retrying or simply re-run.")
+            return l.t("【雲端伺服器排隊波動】GitHub macOS 機器分配超時，系統會自動重試或請直接點「重試」即可。",
+                       "【云端服务器排队波动】GitHub macOS 机器分配超时，系统会自动重试或请直接点“重试”即可。",
+                       "[GitHub Runner Queue Glitch] Hosted macOS runner timed out acquiring a machine. Tap 'Retry'.")
         }
         if low.contains("repository is empty") {
             return l.t("【成品倉庫為空 HTTP 422】新私人倉庫不能空白，請先建立任意檔案（如 README.md）再重試。",
@@ -634,9 +752,9 @@ class BuilderViewModel: ObservableObject {
                        "[404 Not Found] Check repo name and tap 'Deploy Workflows' first.")
         }
         if low.contains("no space left") {
-            return l.t("【雲端磁碟空間不足】建議改用「共享殼熱載入」或精簡 DLC。",
-                       "【云端磁盘空间不足】建议改用“共享壳热加载”或精简 DLC。",
-                       "[Disk Full] Try Hotload mode or omit optional DLCs.")
+            return l.t("【雲端磁碟空間不足】建議精簡可選 DLC 後重試。",
+                       "【云端磁盘空间不足】建议精简可选 DLC 后重试。",
+                       "[Disk Full] Try omitting optional DLCs.")
         }
         return l.t("【未知錯誤】請點擊「網頁日誌」檢查紅字報錯行。",
                    "【未知错误】请点击“网页日志”检查红字报错行。",
@@ -762,6 +880,7 @@ struct ContentView: View {
     @State private var showGuide = false
     @State private var showProfiles = false
     @State private var showAllRuns = false
+    @State private var showDownloads = false
 
     var body: some View {
         NavigationStack {
@@ -791,21 +910,31 @@ struct ContentView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        hideKeyboard()
-                        showProfiles = true
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "folder.badge.gearshape")
-                            Text(String(vm.savedProfiles.count)).font(.caption).bold()
+                    HStack(spacing: 10) {
+                        Button {
+                            hideKeyboard()
+                            showProfiles = true
+                        } label: {
+                            HStack(spacing: 3) {
+                                Image(systemName: "folder.badge.gearshape")
+                                Text(String(vm.savedProfiles.count)).font(.caption2).bold()
+                            }
+                            .foregroundStyle(.cyan)
                         }
-                        .foregroundStyle(.cyan)
+
+                        Button {
+                            hideKeyboard()
+                            showDownloads = true
+                        } label: {
+                            Image(systemName: "arrow.down.circle.fill")
+                                .foregroundStyle(.green)
+                        }
                     }
                 }
                 ToolbarItem(placement: .principal) {
                     HStack(spacing: 6) {
                         Image(systemName: "cpu.fill").foregroundStyle(.cyan)
-                        Text("NX2 CLOUD ENGINE").font(.headline).tracking(1.2)
+                        Text("NX2 CLOUD ENGINE").font(.headline).tracking(1.1)
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -824,15 +953,10 @@ struct ContentView: View {
                         .bold().foregroundStyle(.cyan)
                 }
             }
-            .sheet(isPresented: $showGuide) {
-                GuideSheetView(l: vm.l)
-            }
-            .sheet(isPresented: $showProfiles) {
-                ProfilesManagerView(vm: vm)
-            }
-            .sheet(isPresented: $showAllRuns) {
-                AllRunsHistoryView(vm: vm)
-            }
+            .sheet(isPresented: $showGuide) { GuideSheetView(l: vm.l) }
+            .sheet(isPresented: $showProfiles) { ProfilesManagerView(vm: vm) }
+            .sheet(isPresented: $showAllRuns) { AllRunsHistoryView(vm: vm) }
+            .sheet(isPresented: $showDownloads) { DownloadsCenterView(vm: vm) }
             .task { await vm.refreshStatus() }
         }
     }
@@ -1046,7 +1170,7 @@ struct ContentView: View {
 
                 Text(vm.selectedMode.subtitle(vm.l))
                     .font(.caption2)
-                    .foregroundStyle(.cyan.opacity(0.9))
+                    .foregroundStyle(vm.selectedMode == .standalone ? .green : .orange)
             }
 
             if vm.selectedMode.needsGameInputs {
@@ -1138,24 +1262,33 @@ struct ContentView: View {
                     Task { await vm.refreshStatus() }
                 } label: {
                     Label(vm.l.t("刷新進度", "刷新进度", "Refresh"), systemImage: "arrow.clockwise")
-                        .font(.caption).bold()
+                        .font(.caption2).bold()
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
                 }
-                .buttonStyle(.bordered)
-                .tint(.cyan)
+                .buttonStyle(.bordered).tint(.cyan)
+
+                Button {
+                    hideKeyboard()
+                    showDownloads = true
+                } label: {
+                    Label(vm.l.t("下載與管理", "下载与管理", "Downloads"), systemImage: "arrow.down.circle.fill")
+                        .font(.caption2).bold()
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                }
+                .buttonStyle(.bordered).tint(.green)
 
                 Button {
                     hideKeyboard()
                     showAllRuns = true
                 } label: {
-                    Label(vm.l.t("全部歷史任務", "全部历史任务", "All Runs"), systemImage: "list.bullet.rectangle")
-                        .font(.caption).bold()
+                    Label(vm.l.t("全部任務", "全部任务", "All Runs"), systemImage: "list.bullet.rectangle")
+                        .font(.caption2).bold()
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
                 }
-                .buttonStyle(.bordered)
-                .tint(.purple)
+                .buttonStyle(.bordered).tint(.purple)
             }
 
             if !vm.latestAssets.isEmpty {
@@ -1215,9 +1348,7 @@ struct AllRunsHistoryView: View {
             .navigationTitle(vm.l.t("全部雲端構建任務", "全部云端构建任务", "All Cloud Build Tasks"))
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        Task { await vm.refreshStatus() }
-                    } label: {
+                    Button { Task { await vm.refreshStatus() } } label: {
                         Image(systemName: "arrow.clockwise")
                     }
                 }
@@ -1231,7 +1362,7 @@ struct AllRunsHistoryView: View {
 
 struct RunRowView: View {
     let run: WorkflowRun
-    var vm: BuilderViewModel
+    @ObservedObject var vm: BuilderViewModel
 
     private func formatLocalTime(_ iso: String) -> String {
         let f = ISO8601DateFormatter()
@@ -1245,41 +1376,187 @@ struct RunRowView: View {
     }
 
     var body: some View {
+        let isActive = (run.status == "in_progress" || run.status == "queued")
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(run.name ?? "Workflow").font(.footnote).bold().foregroundStyle(.white)
+                    HStack(spacing: 6) {
+                        Text(run.name ?? "Workflow").font(.footnote).bold().foregroundStyle(.white).lineLimit(1)
+                        if let tag = vm.tagForRun(run) {
+                            Text(tag)
+                                .font(.caption2).bold()
+                                .padding(.horizontal, 6).padding(.vertical, 1)
+                                .background(Color.cyan.opacity(0.22))
+                                .foregroundStyle(.cyan)
+                                .clipShape(Capsule())
+                        }
+                    }
                     Text(formatLocalTime(run.created_at))
                         .font(.caption2).foregroundStyle(.secondary)
                 }
                 Spacer()
                 StatusBadge(status: run.status, conclusion: run.conclusion)
             }
-            if run.conclusion == "failure" {
-                HStack(spacing: 8) {
-                    Button {
-                        Task { await vm.inspectRunFailure(run) }
+
+            HStack(spacing: 8) {
+                if isActive {
+                    Button(role: .destructive) {
+                        Task { await vm.cancelWorkflow(runId: run.id) }
                     } label: {
-                        Label(vm.l.t("一鍵診斷失敗原因", "一键诊断失败原因", "Diagnose Failure"), systemImage: "stethoscope")
+                        Label(vm.l.t("取消任務", "取消任务", "Cancel"), systemImage: "stop.circle.fill")
                             .font(.caption2).bold()
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.red.opacity(0.35))
-
-                    if let webUrl = URL(string: run.html_url) {
-                        Link(destination: webUrl) {
-                            Label(vm.l.t("網頁日誌", "网页日志", "Web Log"), systemImage: "safari")
-                                .font(.caption2)
-                        }
-                        .buttonStyle(.bordered)
-                        .tint(.gray)
+                    .buttonStyle(.borderedProminent).tint(.orange.opacity(0.4))
+                } else if run.conclusion == "failure" || run.conclusion == "cancelled" {
+                    Button {
+                        Task { await vm.retryWorkflow(runId: run.id) }
+                    } label: {
+                        Label(vm.l.t("直接重試", "直接重试", "Retry"), systemImage: "arrow.clockwise.circle.fill")
+                            .font(.caption2).bold()
                     }
+                    .buttonStyle(.borderedProminent).tint(.cyan.opacity(0.35))
+
+                    if run.conclusion == "failure" {
+                        Button {
+                            Task { await vm.inspectRunFailure(run) }
+                        } label: {
+                            Label(vm.l.t("診斷", "诊断", "Diagnose"), systemImage: "stethoscope")
+                                .font(.caption2).bold()
+                        }
+                        .buttonStyle(.borderedProminent).tint(.red.opacity(0.35))
+                    }
+                }
+
+                if let webUrl = URL(string: run.html_url) {
+                    Link(destination: webUrl) {
+                        Label(vm.l.t("日誌", "日志", "Log"), systemImage: "safari")
+                            .font(.caption2)
+                    }
+                    .buttonStyle(.bordered).tint(.gray)
                 }
             }
         }
         .padding(10)
         .background(Color.white.opacity(0.05))
         .cornerRadius(10)
+    }
+}
+
+struct DownloadsCenterView: View {
+    @ObservedObject var vm: BuilderViewModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var releaseToDelete: GitHubRelease? = nil
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section(vm.l.t("官方核心工具（公開發佈）", "官方核心工具（公开发布）", "Official Core Apps (Public)")) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Image(systemName: "app.badge.checkmark.fill").foregroundStyle(.cyan)
+                            Text(vm.builderAppTitle.isEmpty ? "NX2CloudBuilder iOS App" : vm.builderAppTitle)
+                                .font(.subheadline).bold()
+                        }
+                        ForEach(vm.builderAppReleases) { asset in
+                            if let url = URL(string: asset.browser_download_url) {
+                                Link(destination: url) {
+                                    HStack {
+                                        Text(asset.name).font(.caption).foregroundStyle(.cyan)
+                                        Spacer()
+                                        Text(ByteCountFormatter.string(fromByteCount: Int64(asset.size), countStyle: .file))
+                                            .font(.caption2).foregroundStyle(.secondary)
+                                        Image(systemName: "arrow.down.circle.fill").foregroundStyle(.cyan)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Image(systemName: "shippingbox.fill").foregroundStyle(.orange)
+                            Text(vm.shellVersionTitle.isEmpty ? "NX2Apple Shared Shell App" : vm.shellVersionTitle)
+                                .font(.subheadline).bold()
+                        }
+                        Text(vm.l.t("⚠️ 共享殼與熱載入模式仍在持續優化中，建議優先選用獨立完整包",
+                                    "⚠️ 共享壳与热加载模式仍在持续优化中，建议优先选用独立完整包",
+                                    "⚠️ Shared Shell & Hotload are still being improved; Standalone IPA is recommended"))
+                            .font(.caption2).foregroundStyle(.orange)
+                        ForEach(vm.shellReleases) { asset in
+                            if let url = URL(string: asset.browser_download_url) {
+                                Link(destination: url) {
+                                    HStack {
+                                        Text(asset.name).font(.caption).foregroundStyle(.orange)
+                                        Spacer()
+                                        Text(ByteCountFormatter.string(fromByteCount: Int64(asset.size), countStyle: .file))
+                                            .font(.caption2).foregroundStyle(.secondary)
+                                        Image(systemName: "arrow.down.circle.fill").foregroundStyle(.orange)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Section(vm.l.t("私人成品倉庫（依遊戲 Tag 管理與刪除）", "私人成品仓库（依游戏 Tag 管理与删除）", "Private Repo Game Releases")) {
+                    if vm.isLoadingDownloads {
+                        ProgressView()
+                    } else if vm.targetGameReleases.isEmpty {
+                        Text(vm.l.t("暫無遊戲成品或尚未填寫私人成品倉庫", "暂无游戏成品或尚未填写私人成品仓库", "No game releases found in Target Repo"))
+                            .font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        ForEach(vm.targetGameReleases) { rel in
+                            let cleanAssets = rel.assets.filter { !$0.name.lowercased().hasSuffix(".txt") }
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack {
+                                    Text(rel.tag_name).font(.headline).foregroundStyle(.green)
+                                    Spacer()
+                                    Button(role: .destructive) {
+                                        releaseToDelete = rel
+                                    } label: {
+                                        Label(vm.l.t("刪除雲端成品", "删除云端成品", "Delete"), systemImage: "trash")
+                                            .font(.caption2)
+                                    }
+                                    .buttonStyle(.borderless)
+                                }
+                                ForEach(cleanAssets) { asset in
+                                    if let url = URL(string: asset.browser_download_url) {
+                                        Link(destination: url) {
+                                            HStack {
+                                                Image(systemName: "arrow.down.doc.fill").foregroundStyle(.green)
+                                                Text(asset.name).font(.caption).lineLimit(1)
+                                                Spacer()
+                                                Text(ByteCountFormatter.string(fromByteCount: Int64(asset.size), countStyle: .file))
+                                                    .font(.caption2).foregroundStyle(.secondary)
+                                            }
+                                            .padding(.vertical, 3)
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(.vertical, 4)
+                        }
+                    }
+                }
+            }
+            .navigationTitle(vm.l.t("下載與成品管理", "下载与成品管理", "Downloads & Releases"))
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { Task { await vm.loadAllDownloads() } } label: { Image(systemName: "arrow.clockwise") }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(vm.l.t("完成", "完成", "Done")) { dismiss() }
+                }
+            }
+            .alert(vm.l.t("確定永久刪除此雲端成品？", "确定永久删除此云端成品？", "Delete this cloud release?"), isPresented: Binding(get: { releaseToDelete != nil }, set: { if !$0 { releaseToDelete = nil } })) {
+                Button(vm.l.t("確認刪除", "确认删除", "Delete"), role: .destructive) {
+                    if let target = releaseToDelete { Task { await vm.deleteTargetRelease(target) } }
+                    releaseToDelete = nil
+                }
+                Button(vm.l.t("取消", "取消", "Cancel"), role: .cancel) { releaseToDelete = nil }
+            }
+            .task { await vm.loadAllDownloads() }
+        }
     }
 }
 
@@ -1364,8 +1641,17 @@ struct ProfilesManagerView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var searchText = ""
     @State private var editingProfile: BuildProfile? = nil
-    @State private var showBackupAlert = false
-    @State private var backupNote = ""
+    enum ProfileAlertType: Identifiable {
+        case confirmDelete(BuildProfile)
+        case info(String)
+        var id: String {
+            switch self {
+            case .confirmDelete(let p): return "del_" + p.id
+            case .info(let msg): return "info_" + msg
+            }
+        }
+    }
+    @State private var activeAlert: ProfileAlertType? = nil
 
     var filtered: [BuildProfile] {
         if searchText.isEmpty { return vm.savedProfiles }
@@ -1382,8 +1668,7 @@ struct ProfilesManagerView: View {
                     HStack(spacing: 10) {
                         Button {
                             UIPasteboard.general.string = vm.exportProfilesJSON()
-                            backupNote = vm.l.t("已複製全部配置 JSON！", "已复制全部配置 JSON！", "Profiles JSON copied!")
-                            showBackupAlert = true
+                            activeAlert = .info(vm.l.t("已複製全部配置 JSON！", "已复制全部配置 JSON！", "Profiles JSON copied!"))
                         } label: {
                             Label(vm.l.t("備份全部配置", "备份全部配置", "Export All"), systemImage: "square.and.arrow.up")
                                 .font(.caption).bold()
@@ -1392,11 +1677,10 @@ struct ProfilesManagerView: View {
 
                         Button {
                             if let clip = UIPasteboard.general.string, vm.importProfilesJSON(clip) {
-                                backupNote = vm.l.t("成功還原配置！", "成功还原配置！", "Profiles restored!")
+                                activeAlert = .info(vm.l.t("成功還原配置！", "成功还原配置！", "Profiles restored!"))
                             } else {
-                                backupNote = vm.l.t("剪貼板無有效 JSON", "剪贴板无有效 JSON", "No valid JSON")
+                                activeAlert = .info(vm.l.t("剪貼板無有效 JSON", "剪贴板无有效 JSON", "No valid JSON"))
                             }
-                            showBackupAlert = true
                         } label: {
                             Label(vm.l.t("從剪貼板還原", "从剪贴板还原", "Import JSON"), systemImage: "square.and.arrow.down")
                                 .font(.caption).bold()
@@ -1440,9 +1724,13 @@ struct ProfilesManagerView: View {
                                 .buttonStyle(.bordered).tint(.orange)
 
                                 Spacer()
-                                Button(role: .destructive) { vm.deleteProfile(prof) } label: {
-                                    Image(systemName: "trash").font(.caption)
+
+                                Button(role: .destructive) {
+                                    activeAlert = .confirmDelete(prof)
+                                } label: {
+                                    Image(systemName: "trash").font(.caption).padding(6)
                                 }
+                                .buttonStyle(.borderless)
                             }
                         }
                         .padding(.vertical, 4)
@@ -1459,8 +1747,18 @@ struct ProfilesManagerView: View {
             .sheet(item: $editingProfile) { item in
                 ProfileDetailEditor(profile: item, l: vm.l) { vm.updateProfile($0) }
             }
-            .alert(backupNote, isPresented: $showBackupAlert) {
-                Button("OK", role: .cancel) {}
+            .alert(item: $activeAlert) { alert in
+                switch alert {
+                case .confirmDelete(let prof):
+                    return Alert(
+                        title: Text(vm.l.t("確定要刪除此遊戲配置嗎？", "确定要删除此游戏配置吗？", "Delete this saved profile?")),
+                        message: Text(prof.releaseTag),
+                        primaryButton: .destructive(Text(vm.l.t("確認刪除", "确认删除", "Delete"))) { vm.deleteProfile(prof) },
+                        secondaryButton: .cancel(Text(vm.l.t("取消", "取消", "Cancel")))
+                    )
+                case .info(let msg):
+                    return Alert(title: Text(msg), dismissButton: .default(Text("OK")))
+                }
             }
         }
     }
@@ -1543,10 +1841,10 @@ struct GuideSheetView: View {
                              ])
 
                     guideBox(num: "03", icon: "tag.fill", color: .green,
-                             title: l.t("模式選擇與標籤緩存（3 分鐘極速重編）", "模式选择与标签缓存（3 分钟极速重编）", "Modes & Shader Caching"),
+                             title: l.t("模式選擇與標籤緩存（優先推薦獨立完整包）", "模式选择与标签缓存（优先推荐独立完整包）", "Modes & Caching (Standalone Recommended)"),
                              items: [
-                                l.t("共享殼熱載入：完整編譯著色器並合併進 IMG，適合多遊戲管理。", "共享壳热加载：完整编译着色器并合并进 IMG，适合多游戏管理。", "Hotload: Compiles Metal shaders into merged IMG for Shared Shell."),
-                                l.t("RELEASE_TAG 不可含空格（如 silksong-v1），雲端自動保留最多 4 款著色器快取。", "RELEASE_TAG 不可含空格（如 silksong-v1），云端自动保留最多 4 款着色器缓存。", "No spaces in RELEASE_TAG; caches up to 4 games for ~3-min rebuilds.")
+                                l.t("✅ 獨立完整包（已實機驗證 100% 滿畫質暢玩）：產出完整 IPA 與分離 IMG，最穩定推薦優先選用。", "✅ 独立完整包（已实机验证 100% 满画质畅玩）：产出完整 IPA 与分离 IMG，最稳定推荐优先选用。", "✅ Standalone Package (100% Verified): Full IPA + separate IMG. Most stable & recommended."),
+                                l.t("⚠️ 共享殼熱載入與純殼模式目前仍在持續優化相容性中；RELEASE_TAG 不可含空格（如 silksong-v1）。", "⚠️ 共享壳热加载与纯壳模式目前仍在持续优化兼容性中；RELEASE_TAG 不可含空格（如 silksong-v1）。", "⚠️ Shared Shell & Hotload modes are still being refined. No spaces in RELEASE_TAG.")
                              ])
 
                     guideBox(num: "04", icon: "link.badge.plus", color: .orange,

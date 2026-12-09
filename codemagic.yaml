@@ -30,7 +30,6 @@ workflows:
           MINOR=$(echo "$CUR_VER" | cut -d. -f2)
           PATCH=$(echo "$CUR_VER" | cut -d. -f3)
 
-          # 手動觸發使用環境變數 BUMP_TYPE，預設 minor
           BUMP="${BUMP_TYPE:-minor}"
           [ -z "$BUMP" ] && BUMP="minor"
 
@@ -46,7 +45,6 @@ workflows:
           BUILD_NUM=$((MAJOR * 10000 + MINOR * 100 + PATCH))
           NOTES=$(git log -1 --pretty=%s)
 
-          # 安全寫入 CM_ENV，處理空格與雙引號轉義
           printf 'NEXT_VER="%s"\n' "${NEXT_VER}" >> $CM_ENV
           printf 'BUILD_NUM="%s"\n' "${BUILD_NUM}" >> $CM_ENV
           printf 'NOTES="%s"\n' "${NOTES//\"/\\\"}" >> $CM_ENV
@@ -61,7 +59,6 @@ workflows:
           mkdir -p ios_builder_app/Sources ios_builder_app/Assets.xcassets/AppIcon.appiconset
           cp Sources/NX2CloudBuilderApp.swift ios_builder_app/Sources/
 
-          # macOS sed 替換版本字串
           sed -i '' "s|let kCurrentAppVersion = \"[^\"]*\"|let kCurrentAppVersion = \"${NEXT_VER}\"|g" ios_builder_app/Sources/NX2CloudBuilderApp.swift
 
           cat << 'ICONPY' > gen_icon.py
@@ -142,7 +139,6 @@ workflows:
           cp -R build/Build/Products/Release-iphoneos/NX2CloudBuilder.app Payload/
           codesign --force --deep --sign - Payload/NX2CloudBuilder.app
 
-          # macOS原生zip，SideStore相容
           zip -ry -5 NX2CloudBuilder.ipa Payload
       - name: Upload IPA to GitHub Release & Update Changelog
         script: |
@@ -159,7 +155,6 @@ workflows:
           git config user.name "NX2CloudBuilder Bot"
           git config user.email "bot@noreply.local"
 
-          # 覆寫origin遠端，注入GH_TOKEN取得寫入權限
           git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${REPO_SLUG}.git"
 
           git pull --rebase origin main || true
@@ -168,7 +163,6 @@ workflows:
             export NEXT_VER TODAY NOTES
             python3 -c 'import os; ver, today, notes = os.environ["NEXT_VER"], os.environ["TODAY"], os.environ["NOTES"]; txt = open("README.md", encoding="utf-8").read().replace("<!-- CHANGELOG_START -->", f"<!-- CHANGELOG_START -->\n- **v{ver}** ({today}): {notes}", 1); open("README.md", "w", encoding="utf-8").write(txt)'
             git add README.md
-            # [skip ci] 防止更新README再次觸發build無限循環
             git commit -m "docs: update changelog v${NEXT_VER} [skip ci]" || true
             git push origin main || true
           fi

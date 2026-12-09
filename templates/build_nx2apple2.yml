@@ -223,11 +223,16 @@ jobs:
           tid = (
               manifest.get("title_id")
               or manifest.get("titleId")
-              or re.sub(r"^DmGame([0-9A‑Fa‑f]{16})\.framework$", r"\1", fw_path.name)
+              or re.sub(r"^DmGame([0-9A-Fa-f]{16})\.framework$", r"\1", fw_path.name)
           ).upper()
 
+          # 兼容大寫小寫RomFS.img，過濾hotload_out避免複製輸出副本
+          romfs_candidates = []
+          for pat in ("**/RomFS.img", "**/romfs.img"):
+              romfs_candidates.extend(glob.glob(pat, recursive=True))
           romfs_list = sorted(
-              [p for p in glob.glob("**/RomFS.img", recursive=True) if os.path.isfile(p)],
+              [p for p in romfs_candidates
+               if os.path.isfile(p) and not p.startswith("hotload_out")],
               key=os.path.getsize, reverse=True
           )
           if not romfs_list:
@@ -246,7 +251,7 @@ jobs:
           (cd hotload_out && 7z a -mx0 -v1900m ../NX2Apple_Hotload_Pack.7z DmGame*.framework games)
           PARTS=(NX2Apple_Hotload_Pack.7z.*)
           shasum -a 256 "${PARTS[@]}" > SHA256SUMS.txt
-          printf 'TAG=%s\nCOMMIT=%s\nDONE=%s\n' "$RELEASE_TAG" "$GITHUB_SHA" "$(date -u +%Y‑%m‑%dT%H:%M:%SZ)" > BUILD_COMPLETE.txt
+          printf 'TAG=%s\nCOMMIT=%s\nDONE=%s\n' "$RELEASE_TAG" "$GITHUB_SHA" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > BUILD_COMPLETE.txt
 
           gh release view "$RELEASE_TAG" --repo "$TARGET_REPO" >/dev/null 2>&1 || gh release create "$RELEASE_TAG" --repo "$TARGET_REPO" --title "NX2Apple Hotload Native‑Upstream ($RELEASE_TAG)" --notes "Upstream native --romfs separate, unmodified framework bundle"
           gh release upload "$RELEASE_TAG" "${PARTS[@]}" SHA256SUMS.txt BUILD_COMPLETE.txt --repo "$TARGET_REPO" --clobber

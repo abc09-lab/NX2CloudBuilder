@@ -57,7 +57,6 @@ workflows:
 
           sed -i '' "s|let kCurrentAppVersion = \"[^\"]*\"|let kCurrentAppVersion = \"${NEXT_VER}\"|g" ios_builder_app/Sources/NX2CloudBuilderApp.swift
 
-          # base64 封裝 Python，完全避開 YAML 頂格解析問題
           B64="aW1wb3J0IHpsaWIsIHN0cnVjdCwgbWF0aA0KVyA9IEggPSAxMDI0DQpyYXcgPSBieXRlYXJyYXkoKQ0KZm9yIHkgaW4gcmFuZ2UoSCk6DQogICAgcmF3LmFwcGVuZDApDQogICAgbnkgPSB5IC8gSA0KICAgIGZvciB4IGluIHJhbmdlKFcpOg0KICAgICAgICBueCA9IHggLyBXDQogICAgICAgIGRpc3Q9bWF0aC5oeXBvdCg4eC0wLjUsIG55LTAuNSkNCiAgICAgICAgciA9IGludCgxMCArIDE4ICogKDEgLSBueSkgKyAyMCBpZiBkaXN0IDwgMC4zNiBlbHNlIDApDQogICAgICAgIGcgPSBpbnQoMTggKyA0NSAqICgxIC0gbnkgKSArIDkwIGlmIGRpc3QgPCAwLjM0IGVsc2UgMCkNCiAgICAgICAgYiA9IGludCgzNCArIDc1ICogKDEgLSBueSkgKyAxMjAgaWYgZGlzdCA8IDAuMzQgZWxzZSAwKQ0KICAgICAgICBpZiAwLjMyIDw9IGRpc3QgPD0gMC4zNTU6DQogICAgICAgICAgIHIsIGcsIGIgPSAzMCwgMjI1LCAyNDUNCiAgICAgICAgaW5fYm9sdCA9ICg0NiA8PSBueCA8PSAwLjU2IGFuZCAwLjI2IDw9IG55IDw9IDAuNDggYW5kIChuK3h*MC40NSkgPD0gMC43Mikgb3IgKDAuNDEgPD0gbnggPD0gMC41OSBhbmQgMC40NSA8PSBueSA8PSAwLjU0KSBvciAoMC40NCA8PSBueCA8PSAwLjU0IGFuZCAwLjUyIDw9IG55IDw9IDAuNzQgYW5kIChuK3h*MC40NSkgPj0gMC43MikNCiAgICAgICAgaWYgaW5fYm9sdDoNCiAgICAgICAgICAgIHIsIGcsIGIgPSAxMTAsIDI1MCwgMjU1DQogICAgICAgIHJhdy5leHRlbmQoKG1pbmgyNTUscilksbWluKDI1NSxnKSxtaW4oMjU1LGIpLDI1NSkpDQoNCmRlZiBjaHVuKHRhZywgZGF0YSk6DQogICAgcmV0dXJuIHN0cnVjdC5wYWNrKj4SCyB0YWcgKyBkYXRhICsgc3RydWN0LnBhY2soIj4SCyIsIHpsaWIuY3JjMzIoZGF0YSkgJiBveGZmZmZmZmYpDQoNaWhkciA9IHN0cnVjdC5wYWNrKj4SQUJJQywgVywgSCwgOCwgNiwgMCwgMCwgMCkNCnBuZyA9IGIiXhg5UE5HXA0YQ0YgIiArIGNodW5rKGIiSUhEUiIsIGloderkgKSwgY2h1bmsoYklEQVQiLCB6bGliLmNvbXByZXNzKGJ5dGVzKHJhdyksIDYpKSwgY2h1bmsoYklFTkQiLCIiKSkNCndpdGggb3BlbKCiYWlvc19idWlsZGVyX2FwcC9Bc3NldHMuemNhc3NldHMvQXBwSWNvbi5hcHBpY29uc2V0L0FwcEljb24ucG5nIiwgIndiKSIgYXMgZjoNCiAgICBmLndyaXRlKHBuZyk="
           echo "$B64" | base64 -d > gen_icon.py
           python3 gen_icon.py
@@ -117,7 +116,7 @@ workflows:
           codesign --force --deep --sign - Payload/NX2CloudBuilder.app
 
           zip -ry -5 NX2CloudBuilder.ipa Payload
-      - name: Upload IPA to GitHub Release and Update Changelog
+      - name: Upload & Changelog
         script: |
           set -e
           TODAY=$(date -u +"%Y-%m-%d")
@@ -131,23 +130,11 @@ workflows:
 
           git config user.name "NX2CloudBuilder Bot"
           git config user.email "bot@noreply.local"
-
           git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${REPO_SLUG}.git"
-
           git pull --rebase origin main || true
 
           if grep -q "<!-- CHANGELOG_START -->" README.md; then
-            export NEXT_VER TODAY NOTES
-            python3 -c '
-import os
-ver, today, notes = os.environ["NEXT_VER"], os.environ["TODAY"], os.environ["NOTES"]
-txt = open("README.md", encoding="utf-8").read().replace(
-    "<!-- CHANGELOG_START -->",
-    f"<!-- CHANGELOG_START -->\n- **v{ver}** ({today}): {notes}",
-    1
-)
-open("README.md", "w", encoding="utf-8").write(txt)
-            '
+            sed -i '' "s|<!-- CHANGELOG_START -->|<!-- CHANGELOG_START -->\n- **v${NEXT_VER}** (${TODAY}): ${NOTES}|g" README.md
             git add README.md
             git commit -m "docs: update changelog v${NEXT_VER} [skip ci]" || true
             git push origin main || true

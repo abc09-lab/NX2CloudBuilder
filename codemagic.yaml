@@ -57,79 +57,49 @@ workflows:
 
           sed -i '' "s|let kCurrentAppVersion = \"[^\"]*\"|let kCurrentAppVersion = \"${NEXT_VER}\"|g" ios_builder_app/Sources/NX2CloudBuilderApp.swift
 
-          # 寫 Python 到臨時檔，避開 YAML 多行解析錯
-          cat > gen_icon.py <<'PY'
-import zlib, struct, math
-W = H = 1024
-raw = bytearray()
-for y in range(H):
-    raw.append(0)
-    ny = y / H
-    for x in range(W):
-        nx = x / W
-        dist = math.hypot(nx - 0.5, ny - 0.5)
-        r = int(10 + 18 * (1 - ny) + (20 if dist < 0.36 else 0))
-        g = int(18 + 45 * (1 - ny) + (90 if dist < 0.34 else 0))
-        b = int(34 + 75 * (1 - ny) + (120 if dist < 0.34 else 0))
-        if 0.32 <= dist <= 0.355:
-            r, g, b = 30, 225, 245
-        in_bolt = (
-            (0.46 <= nx <= 0.56 and 0.26 <= ny <= 0.48 and (nx + ny * 0.45) <= 0.72) or
-            (0.41 <= nx <= 0.59 and 0.45 <= ny <= 0.54) or
-            (0.44 <= nx <= 0.54 and 0.52 <= ny <= 0.74 and (nx + ny * 0.45) >= 0.72)
-        )
-        if in_bolt:
-            r, g, b = 110, 250, 255
-        raw.extend((min(255, r), min(255, g), min(255, b), 255))
-
-def chunk(tag, data):
-    return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
-
-ihdr = struct.pack(">IIBBBBB", W, H, 8, 6, 0, 0, 0)
-png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(bytes(raw), 6)) + chunk(b"IEND", b"")
-with open("ios_builder_app/Assets.xcassets/AppIcon.appiconset/AppIcon.png", "wb") as f:
-    f.write(png)
-PY
+          # base64 封裝 Python，完全避開 YAML 頂格解析問題
+          B64="aW1wb3J0IHpsaWIsIHN0cnVjdCwgbWF0aA0KVyA9IEggPSAxMDI0DQpyYXcgPSBieXRlYXJyYXkoKQ0KZm9yIHkgaW4gcmFuZ2UoSCk6DQogICAgcmF3LmFwcGVuZDApDQogICAgbnkgPSB5IC8gSA0KICAgIGZvciB4IGluIHJhbmdlKFcpOg0KICAgICAgICBueCA9IHggLyBXDQogICAgICAgIGRpc3Q9bWF0aC5oeXBvdCg4eC0wLjUsIG55LTAuNSkNCiAgICAgICAgciA9IGludCgxMCArIDE4ICogKDEgLSBueSkgKyAyMCBpZiBkaXN0IDwgMC4zNiBlbHNlIDApDQogICAgICAgIGcgPSBpbnQoMTggKyA0NSAqICgxIC0gbnkgKSArIDkwIGlmIGRpc3QgPCAwLjM0IGVsc2UgMCkNCiAgICAgICAgYiA9IGludCgzNCArIDc1ICogKDEgLSBueSkgKyAxMjAgaWYgZGlzdCA8IDAuMzQgZWxzZSAwKQ0KICAgICAgICBpZiAwLjMyIDw9IGRpc3QgPD0gMC4zNTU6DQogICAgICAgICAgIHIsIGcsIGIgPSAzMCwgMjI1LCAyNDUNCiAgICAgICAgaW5fYm9sdCA9ICg0NiA8PSBueCA8PSAwLjU2IGFuZCAwLjI2IDw9IG55IDw9IDAuNDggYW5kIChuK3h*MC40NSkgPD0gMC43Mikgb3IgKDAuNDEgPD0gbnggPD0gMC41OSBhbmQgMC40NSA8PSBueSA8PSAwLjU0KSBvciAoMC40NCA8PSBueCA8PSAwLjU0IGFuZCAwLjUyIDw9IG55IDw9IDAuNzQgYW5kIChuK3h*MC40NSkgPj0gMC43MikNCiAgICAgICAgaWYgaW5fYm9sdDoNCiAgICAgICAgICAgIHIsIGcsIGIgPSAxMTAsIDI1MCwgMjU1DQogICAgICAgIHJhdy5leHRlbmQoKG1pbmgyNTUscilksbWluKDI1NSxnKSxtaW4oMjU1LGIpLDI1NSkpDQoNCmRlZiBjaHVuKHRhZywgZGF0YSk6DQogICAgcmV0dXJuIHN0cnVjdC5wYWNrKj4SCyB0YWcgKyBkYXRhICsgc3RydWN0LnBhY2soIj4SCyIsIHpsaWIuY3JjMzIoZGF0YSkgJiBveGZmZmZmZmYpDQoNaWhkciA9IHN0cnVjdC5wYWNrKj4SQUJJQywgVywgSCwgOCwgNiwgMCwgMCwgMCkNCnBuZyA9IGIiXhg5UE5HXA0YQ0YgIiArIGNodW5rKGIiSUhEUiIsIGloderkgKSwgY2h1bmsoYklEQVQiLCB6bGliLmNvbXByZXNzKGJ5dGVzKHJhdyksIDYpKSwgY2h1bmsoYklFTkQiLCIiKSkNCndpdGggb3BlbKCiYWlvc19idWlsZGVyX2FwcC9Bc3NldHMuemNhc3NldHMvQXBwSWNvbi5hcHBpY29uc2V0L0FwcEljb24ucG5nIiwgIndiKSIgYXMgZjoNCiAgICBmLndyaXRlKHBuZyk="
+          echo "$B64" | base64 -d > gen_icon.py
           python3 gen_icon.py
           rm gen_icon.py
 
           cat > ios_builder_app/Assets.xcassets/AppIcon.appiconset/Contents.json <<'JSON'
-{
-  "images": [
-    { "filename": "AppIcon.png", "idiom": "universal", "platform": "ios", "size": "1024x1024" }
-  ],
-  "info": { "author": "xcode", "version": 1 }
-}
-JSON
+          {
+            "images": [
+              { "filename": "AppIcon.png", "idiom": "universal", "platform": "ios", "size": "1024x1024" }
+            ],
+            "info": { "author": "xcode", "version": 1 }
+          }
+          JSON
 
           cat > ios_builder_app/project.yml <<'PROJ'
-name: NX2CloudBuilder
-options:
-  bundleIdPrefix: com.nx2apple
-packages:
-  TweetNacl:
-    url: "https://github.com/bitmark-inc/tweetnacl-swiftwrap.git"
-    from: 1.0.2
-targets:
-  NX2CloudBuilder:
-    type: application
-    platform: iOS
-    deploymentTarget: "17.0"
-    sources: [Sources, Assets.xcassets]
-    dependencies:
-      - package: TweetNacl
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.nx2apple.cloudbuilder
-        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        MARKETING_VERSION: PLACEHOLDER_VER
-        CURRENT_PROJECT_VERSION: PLACEHOLDER_BUILD
-        GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
-        INFOPLIST_KEY_UILaunchScreen_Generation: YES
-        INFOPLIST_KEY_CFBundleDisplayName: "NX2 雲端構建"
-        CODE_SIGNING_ALLOWED: NO
-PROJ
+          name: NX2CloudBuilder
+          options:
+            bundleIdPrefix: com.nx2apple
+          packages:
+            TweetNacl:
+              url: "https://github.com/bitmark-inc/tweetnacl-swiftwrap.git"
+              from: 1.0.2
+          targets:
+            NX2CloudBuilder:
+              type: application
+              platform: iOS
+              deploymentTarget: "17.0"
+              sources: [Sources, Assets.xcassets]
+              dependencies:
+                - package: TweetNacl
+              settings:
+                base:
+                  PRODUCT_BUNDLE_IDENTIFIER: com.nx2apple.cloudbuilder
+                  ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+                  MARKETING_VERSION: PLACEHOLDER_VER
+                  CURRENT_PROJECT_VERSION: PLACEHOLDER_BUILD
+                  GENERATE_INFOPLIST_FILE: YES
+                  INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+                  INFOPLIST_KEY_UILaunchScreen_Generation: YES
+                  INFOPLIST_KEY_CFBundleDisplayName: "NX2 雲端構建"
+                  CODE_SIGNING_ALLOWED: NO
+          PROJ
 
           sed -i '' "s|PLACEHOLDER_VER|${NEXT_VER}|g" ios_builder_app/project.yml
           sed -i '' "s|PLACEHOLDER_BUILD|${BUILD_NUM}|g" ios_builder_app/project.yml

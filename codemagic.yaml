@@ -48,7 +48,7 @@ workflows:
           printf 'NEXT_VER="%s"\n' "${NEXT_VER}" >> $CM_ENV
           printf 'BUILD_NUM="%s"\n' "${BUILD_NUM}" >> $CM_ENV
           printf 'NOTES="%s"\n' "${NOTES//\"/\\\"}" >> $CM_ENV
-      - name: Generate Icon, Xcode Project & Build IPA
+      - name: Generate Icon, Xcode Project and Build IPA
         script: |
           set -e
           NEXT_VER="${NEXT_VER}"
@@ -102,14 +102,13 @@ workflows:
           }
           EOF
 
-          # 直接用 bash 插值，唔再喺 yml 入面留 ${}
-          cat > ios_builder_app/project.yml <<YML
+          cat > ios_builder_app/project.yml <<'EOF'
 name: NX2CloudBuilder
 options:
   bundleIdPrefix: com.nx2apple
 packages:
   TweetNacl:
-    url: "https://${PKG_HOST}/bitmark-inc/tweetnacl-swiftwrap.git"
+    url: "https://github.com/bitmark-inc/tweetnacl-swiftwrap.git"
     from: 1.0.2
 targets:
   NX2CloudBuilder:
@@ -130,7 +129,7 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_CFBundleDisplayName: "NX2 雲端構建"
         CODE_SIGNING_ALLOWED: NO
-YML
+EOF
 
           cd ios_builder_app
           xcodegen generate
@@ -141,7 +140,7 @@ YML
           codesign --force --deep --sign - Payload/NX2CloudBuilder.app
 
           zip -ry -5 NX2CloudBuilder.ipa Payload
-      - name: Upload IPA to GitHub Release & Update Changelog
+      - name: Upload IPA to GitHub Release and Update Changelog
         script: |
           set -e
           TODAY=$(date -u +"%Y-%m-%d")

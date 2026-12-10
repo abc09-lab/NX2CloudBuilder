@@ -60,7 +60,7 @@ workflows:
 
           sed -i '' "s|let kCurrentAppVersion = \"[^\"]*\"|let kCurrentAppVersion = \"${NEXT_VER}\"|g" ios_builder_app/Sources/NX2CloudBuilderApp.swift
 
-          python3 - <<PY
+          cat > /tmp/icon_gen.py <<'PY'
 import zlib, struct, math
 W = H = 1024
 raw = bytearray()
@@ -92,6 +92,7 @@ png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress
 with open("ios_builder_app/Assets.xcassets/AppIcon.appiconset/AppIcon.png", "wb") as f:
     f.write(png)
 PY
+          python3 /tmp/icon_gen.py
 
           cat > ios_builder_app/Assets.xcassets/AppIcon.appiconset/Contents.json <<'JSON'
 {

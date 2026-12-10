@@ -126,11 +126,11 @@ struct WorkflowTemplateItem: Identifiable {
 @MainActor
 class BuilderViewModel: ObservableObject {
     @AppStorage("appLang") var appLang: AppLang = .zhHant
-    @AppStorage("builderRepo") var builderRepo = "abc09-lab/NX2Apple"
+    @AppStorage("builderRepo") var builderRepo = "abc09‑lab/NX2Apple"
     @AppStorage("targetRepo") var targetRepo = ""
     @AppStorage("savedReposJSON") var savedReposJSON = "[]"
     @AppStorage("runTagMapJSON") var runTagMapJSON = "{}"
-    @AppStorage("releaseTag") var releaseTag = "game-new"
+    @AppStorage("releaseTag") var releaseTag = "game‑new"
     @AppStorage("selectedMode") var selectedMode: BuildMode = .standalone
 
     @Published var githubToken = ""
@@ -140,26 +140,30 @@ class BuilderViewModel: ObservableObject {
     @Published var dlcUrl = "none"
     @Published var keysUrl = "none"
     @Published var zipPass = "none"
+
     @Published var statusLog = ""
     @Published var isWorking = false
     @Published var autoPolling = true
     @Published var connectionOk: Bool? = nil
+
     @Published var allRuns: [WorkflowRun] = []
     @Published var latestAssets: [ReleaseAsset] = []
     @Published var savedProfiles: [BuildProfile] = []
     @Published var savedRepos: [String] = []
     @Published var runTagMap: [String: String] = [:]
+
     @Published var shellReleases: [ReleaseAsset] = []
     @Published var shellVersionTitle = ""
     @Published var builderAppReleases: [ReleaseAsset] = []
     @Published var builderAppTitle = ""
     @Published var targetGameReleases: [GitHubRelease] = []
+
     @Published var isLoadingDownloads = false
     @Published var remoteAppVersion: String? = nil
     @Published var updateDownloadUrl: String? = nil
     @Published var hasNewUpdate = false
-    @Published var diagnosticMessage: String? = nil
 
+    @Published var diagnosticMessage: String? = nil
     @Published var fullFailureLog: String? = nil
     @Published var workflowDiffWarning: String? = nil
     @Published var useCustomWorkflowMode: Bool = false
@@ -181,15 +185,11 @@ class BuilderViewModel: ObservableObject {
     }
 
     private var apiRoot: String {
-        let host = ["api", "github", "com"].joined(separator: ".")
-        return "https://" + host + "/repos"
+        ["api", "github", "com"].joined(separator: ".")
     }
-
     private var templateRoot: String {
-        let host = ["raw", "githubusercontent", "com"].joined(separator: ".")
-        return "https://" + host + "/abc09-lab/NX2CloudBuilder/main/templates"
+        ["raw", "githubusercontent", "com"].joined(separator: ".")
     }
-
     private var profilesFileURL: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("nx2_build_profiles.json")
@@ -227,7 +227,7 @@ class BuilderViewModel: ObservableObject {
             return mapped
         }
         let p = (run.path ?? "").lowercased()
-        if p.hasSuffix("build_nx2apple_shell.yml") { return "nx2apple-shell" }
+        if p.hasSuffix("build_nx2apple_shell.yml") { return "nx2apple‑shell" }
         return nil
     }
 
@@ -369,11 +369,11 @@ class BuilderViewModel: ObservableObject {
             .replacingOccurrences(of: " ", with: "-")
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_."))
         let cleaned = trimmed.unicodeScalars.filter { allowed.contains($0) }.map(String.init).joined()
-        return cleaned.isEmpty ? "game-build" : cleaned
+        return cleaned.isEmpty ? "game‑build" : cleaned
     }
 
     func checkForAppUpdate() async {
-        guard let url = URL(string: "\(apiRoot)/abc09-lab/NX2CloudBuilder/releases/tags/cloud-builder-app") else { return }
+        guard let url = URL(string: "https://\(apiRoot)/abc09‑lab/NX2CloudBuilder/releases/tags/cloud‑builder‑app") else { return }
         var req = URLRequest(url: url)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         if !githubToken.isEmpty {
@@ -417,15 +417,14 @@ class BuilderViewModel: ObservableObject {
                 statusLog = l.t("正在檢查工作流 (" + s + "/3): " + file,
                                 "正在检查工作流 (" + s + "/3): " + file,
                                 "Checking workflow (" + s + "/3): " + file)
-                guard let tplUrl = URL(string: "\(templateRoot)/\(file)") else { continue }
+                guard let tplUrl = URL(string: "https://\(templateRoot)/abc09‑lab/NX2CloudBuilder/main/templates/\(file)") else { continue }
                 let (tplData, tplResp) = try await URLSession.shared.data(from: tplUrl)
                 guard (tplResp as? HTTPURLResponse)?.statusCode == 200 else {
                     throw NSError(domain: "Template", code: 404, userInfo: [NSLocalizedDescriptionKey: "404 \(file)"])
                 }
                 let tplText = String(data: tplData, encoding: .utf8) ?? ""
                 let tplHash = tplText.sha256Hash()
-
-                let targetUrl = URL(string: "\(apiRoot)/\(builderRepo)/contents/.github/workflows/\(file)")!
+                let targetUrl = URL(string: "https://\(apiRoot)/\(builderRepo)/contents/.github/workflows/\(file)")!
                 var existingSha: String? = nil
                 var existingText: String? = nil
                 if let (getData, getResp) = try? await authorizedRequest(url: targetUrl),
@@ -454,9 +453,9 @@ class BuilderViewModel: ObservableObject {
                 statusLog = l.t("正在部署工作流 (" + s + "/3): " + file,
                                 "正在部署工作流 (" + s + "/3): " + file,
                                 "Deploying workflow (" + s + "/3): " + file)
-                guard let tplUrl = URL(string: "\(templateRoot)/\(file)") else { continue }
+                guard let tplUrl = URL(string: "https://\(templateRoot)/abc09‑lab/NX2CloudBuilder/main/templates/\(file)") else { continue }
                 let (tplData, _) = try await URLSession.shared.data(from: tplUrl)
-                let targetUrl = URL(string: "\(apiRoot)/\(builderRepo)/contents/.github/workflows/\(file)")!
+                let targetUrl = URL(string: "https://\(apiRoot)/\(builderRepo)/contents/.github/workflows/\(file)")!
                 var existingSha: String? = nil
                 if let (getData, getResp) = try? await authorizedRequest(url: targetUrl),
                    (getResp as? HTTPURLResponse)?.statusCode == 200,
@@ -488,10 +487,11 @@ class BuilderViewModel: ObservableObject {
         let fileList = ["build_nx2apple.yml", "build_nx2apple2.yml", "build_nx2apple_shell.yml"]
         var items: [WorkflowTemplateItem] = []
         for name in fileList {
-            let url = URL(string: "\(apiRoot)/\(builderRepo)/contents/.github/workflows/\(name)")!
+            let url = URL(string: "https://\(apiRoot)/\(builderRepo)/contents/.github/workflows/\(name)")!
             do {
                 let (data, resp) = try await authorizedRequest(url: url)
-                guard (resp as? HTTPURLResponse).statusCode == 200 else {
+                // ----------修復#2：加上可選鏈 ? ----------
+                guard (resp as? HTTPURLResponse)?.statusCode == 200 else {
                     items.append(WorkflowTemplateItem(fileName: name, content: "", remoteSha: nil))
                     continue
                 }
@@ -514,7 +514,7 @@ class BuilderViewModel: ObservableObject {
     }
 
     func uploadSingleWorkflowTemplate(item: WorkflowTemplateItem) async throws {
-        let targetUrl = URL(string: "\(apiRoot)/\(builderRepo)/contents/.github/workflows/\(item.fileName)")!
+        let targetUrl = URL(string: "https://\(apiRoot)/\(builderRepo)/contents/.github/workflows/\(item.fileName)")!
         var payload: [String:Any] = [
             "message": "Update via Custom Workflow Editor in NX2CloudBuilder",
             "content": Data(item.content.utf8).base64EncodedString()
@@ -533,9 +533,10 @@ class BuilderViewModel: ObservableObject {
         let fileList = ["build_nx2apple.yml", "build_nx2apple2.yml", "build_nx2apple_shell.yml"]
         var items: [WorkflowTemplateItem] = []
         for name in fileList {
-            guard let tplUrl = URL(string: "\(templateRoot)/\(name)") else { continue }
+            guard let tplUrl = URL(string: "https://\(templateRoot)/abc09‑lab/NX2CloudBuilder/main/templates/\(name)") else { continue }
             let (data, resp) = try await URLSession.shared.data(from: tplUrl)
-            guard (resp as? HTTPURLResponse).statusCode == 200 else { continue }
+            // ----------修復#3：加上可選鏈 ? ----------
+            guard (resp as? HTTPURLResponse)?.statusCode == 200 else { continue }
             let text = String(data:data, encoding:.utf8) ?? ""
             items.append(WorkflowTemplateItem(fileName: name, content: text, remoteSha: nil))
         }
@@ -545,11 +546,11 @@ class BuilderViewModel: ObservableObject {
     private func preflightCheckAndInitRepo(_ repo: String) async throws {
         let cleanRepo = repo.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanRepo.isEmpty else { return }
-        let repoUrl = URL(string: "\(apiRoot)/\(cleanRepo)")!
+        let repoUrl = URL(string: "https://\(apiRoot)/\(cleanRepo)")!
         let (data, _) = try await authorizedRequest(url: repoUrl)
         if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let size = json["size"] as? Int, size == 0 {
-            let readmeUrl = URL(string: "\(apiRoot)/\(cleanRepo)/contents/README.md")!
+            let readmeUrl = URL(string: "https://\(apiRoot)/\(cleanRepo)/contents/README.md")!
             let contentB64 = Data("# \(cleanRepo)\nPrivate release storage.\n".utf8).base64EncodedString()
             var req = URLRequest(url: readmeUrl)
             req.httpMethod = "PUT"
@@ -603,13 +604,15 @@ class BuilderViewModel: ObservableObject {
                 secrets["GAME_ZIP_PASS"] = p.isEmpty ? "none" : p
             }
             for (name, val) in secrets {
-                let encryptedB64 = try await putSecret(name: name, encryptedValue: encryptedB64, keyId: keyId)
+                // ----------修復#1：拆分兩行加密邏輯 ----------
+                let encryptedB64 = try encryptSecret(value: val, publicKeyData: publicKeyData)
+                try await putSecret(name: name, encryptedValue: encryptedB64, keyId: keyId)
             }
             statusLog = l.t("4/4 正在點火啟動雲端 macOS ARM64 編譯...", "4/4 正在点火启动云端 macOS ARM64 编译...", "4/4 Dispatching cloud macOS ARM64 runner...")
             let prevMaxId = allBuildRuns.map(\.id).max() ?? 0
             try await triggerWorkflow(fileName: selectedMode.rawValue)
-            statusLog = l.t("已成功點火！雲端 Mac 正在編譯中（已保存配置）", "已成功点火！云端 Mac 正在编译中（已保存配置）", "Build started! Profile auto-saved")
-            let tagToBind = selectedMode == .shellOnly ? "nx2apple-shell" : cleanTag
+            statusLog = l.t("已成功點火！雲端 Mac 正在編譯中（已保存配置）", "已成功点火！云端 Mac 正在编译中（已保存配置）", "Build started! Profile auto‑saved")
+            let tagToBind = selectedMode == .shellOnly ? "nx2apple‑shell" : cleanTag
             for _ in 0..<4 {
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
                 await refreshStatus()
@@ -628,7 +631,7 @@ class BuilderViewModel: ObservableObject {
 
     func cancelWorkflow(runId: Int) async {
         statusLog = l.t("正在發送取消任務指令...", "正在发送取消任务指令...", "Cancelling workflow run...")
-        if let url = URL(string: "\(apiRoot)/\(builderRepo)/actions/runs/\(runId)/cancel") {
+        if let url = URL(string: "https://\(apiRoot)/\(builderRepo)/actions/runs/\(runId)/cancel") {
             var req = URLRequest(url: url)
             req.httpMethod = "POST"
             _ = try? await authorizedRequest(request: req)
@@ -636,7 +639,7 @@ class BuilderViewModel: ObservableObject {
         try? await Task.sleep(nanoseconds: 3_000_000_000)
         await refreshStatus()
         if let target = allRuns.first(where: { $0.id == runId }), target.status == "queued" {
-            if let delUrl = URL(string: "\(apiRoot)/\(builderRepo)/actions/runs/\(runId)") {
+            if let delUrl = URL(string: "https://\(apiRoot)/\(builderRepo)/actions/runs/\(runId)") {
                 var dreq = URLRequest(url: delUrl)
                 dreq.httpMethod = "DELETE"
                 _ = try? await authorizedRequest(request: dreq)
@@ -649,7 +652,7 @@ class BuilderViewModel: ObservableObject {
     }
 
     func retryWorkflow(runId: Int) async {
-        statusLog = l.t("正在重新啟動該構築任務...", "正在重新启动该构筑任务...", "Re-running workflow...")
+        statusLog = l.t("正在重新啟動該構築任務...", "正在重新启动该构筑任务...", "Re‑running workflow...")
         await rerunWorkflow(runId: runId)
         try? await Task.sleep(nanoseconds: 1_500_000_000)
         await refreshStatus()
@@ -674,7 +677,7 @@ class BuilderViewModel: ObservableObject {
                         let c = String(autoRetryCount)
                         statusLog = l.t("雲端 Mac 排隊超時，自動重新排隊 (" + c + "/2)...",
                                         "云端 Mac 排队超时，自动重新排队 (" + c + "/2)...",
-                                        "Runner queue error, auto-retrying (" + c + "/2)...")
+                                        "Runner queue error, auto‑retrying (" + c + "/2)...")
                         await rerunWorkflow(runId: latest.id)
                         continue
                     }
@@ -686,7 +689,7 @@ class BuilderViewModel: ObservableObject {
     }
 
     private func isRunnerQueueFailure(runId: Int) async -> Bool {
-        guard let url = URL(string: "\(apiRoot)/\(builderRepo)/actions/runs/\(runId)/jobs"),
+        guard let url = URL(string: "https://\(apiRoot)/\(builderRepo)/actions/runs/\(runId)/jobs"),
               let (data, _) = try? await authorizedRequest(url: url),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let jobs = json["jobs"] as? [[String: Any]] else {
@@ -696,7 +699,7 @@ class BuilderViewModel: ObservableObject {
     }
 
     private func rerunWorkflow(runId: Int) async {
-        guard let url = URL(string: "\(apiRoot)/\(builderRepo)/actions/runs/\(runId)/rerun") else { return }
+        guard let url = URL(string: "https://\(apiRoot)/\(builderRepo)/actions/runs/\(runId)/rerun") else { return }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         _ = try await authorizedRequest(request: req)
@@ -706,7 +709,7 @@ class BuilderViewModel: ObservableObject {
         await checkForAppUpdate()
         guard !githubToken.isEmpty else { return }
         do {
-            let runsUrl = URL(string: "\(apiRoot)/\(builderRepo)/actions/runs?per_page=15")!
+            let runsUrl = URL(string: "https://\(apiRoot)/\(builderRepo)/actions/runs?per_page=15")!
             let (data, _) = try await authorizedRequest(url: runsUrl)
             struct RunsResp: Codable { let workflow_runs: [WorkflowRun] }
             let decoded = try JSONDecoder().decode(RunsResp.self, from: data)
@@ -715,9 +718,9 @@ class BuilderViewModel: ObservableObject {
             if statusLog.isEmpty {
                 statusLog = l.t("已連線至雲端構建引擎", "已连接至云端构建引擎", "Connected to Cloud Engine")
             }
-            let activeTag = selectedMode == .shellOnly ? "nx2apple-shell" : sanitizeTag(releaseTag)
+            let activeTag = selectedMode == .shellOnly ? "nx2apple‑shell" : sanitizeTag(releaseTag)
             if !targetRepo.isEmpty && !activeTag.isEmpty {
-                let relUrl = URL(string: "\(apiRoot)/\(targetRepo)/releases/tags/\(activeTag)")!
+                let relUrl = URL(string: "https://\(apiRoot)/\(targetRepo)/releases/tags/\(activeTag)")!
                 if let (relData, resp) = try? await authorizedRequest(url: relUrl),
                    (resp as? HTTPURLResponse)?.statusCode == 200,
                    let rel = try? JSONDecoder().decode(GitHubRelease.self, from: relData) {
@@ -738,14 +741,14 @@ class BuilderViewModel: ObservableObject {
     func loadAllDownloads() async {
         isLoadingDownloads = true
         defer { isLoadingDownloads = false }
-        if let url = URL(string: "\(apiRoot)/abc09-lab/NX2CloudBuilder/releases/tags/cloud-builder-app"),
+        if let url = URL(string: "https://\(apiRoot)/abc09‑lab/NX2CloudBuilder/releases/tags/cloud‑builder‑app"),
            let (data, resp) = try? await publicOrAuthRequest(url: url),
            (resp as? HTTPURLResponse)?.statusCode == 200,
            let rel = try? JSONDecoder().decode(GitHubRelease.self, from: data) {
             self.builderAppTitle = rel.name ?? rel.tag_name
             self.builderAppReleases = rel.assets.filter { !$0.name.lowercased().hasSuffix(".txt") }
         }
-        if let url = URL(string: "\(apiRoot)/abc09-lab/NX2CloudBuilder/releases/tags/nx2apple-shell"),
+        if let url = URL(string: "https://\(apiRoot)/abc09‑lab/NX2CloudBuilder/releases/tags/nx2apple‑shell"),
            let (data, resp) = try? await publicOrAuthRequest(url: url),
            (resp as? HTTPURLResponse)?.statusCode == 200,
            let rel = try? JSONDecoder().decode(GitHubRelease.self, from: data) {
@@ -754,7 +757,7 @@ class BuilderViewModel: ObservableObject {
         }
         let cleanTarget = targetRepo.trimmingCharacters(in: .whitespacesAndNewlines)
         if !cleanTarget.isEmpty, !githubToken.isEmpty,
-           let url = URL(string: "\(apiRoot)/\(cleanTarget)/releases?per_page=30"),
+           let url = URL(string: "https://\(apiRoot)/\(cleanTarget)/releases?per_page=30"),
            let (data, resp) = try? await authorizedRequest(url: url),
            (resp as? HTTPURLResponse)?.statusCode == 200,
            let list = try? JSONDecoder().decode([GitHubRelease].self, from: data) {
@@ -767,12 +770,12 @@ class BuilderViewModel: ObservableObject {
     func deleteTargetRelease(_ rel: GitHubRelease) async {
         let cleanTarget = targetRepo.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanTarget.isEmpty, !githubToken.isEmpty else { return }
-        if let url = URL(string: "\(apiRoot)/\(cleanTarget)/releases/\(rel.id)") {
+        if let url = URL(string: "https://\(apiRoot)/\(cleanTarget)/releases/\(rel.id)") {
             var req = URLRequest(url: url)
             req.httpMethod = "DELETE"
             _ = try? await authorizedRequest(request: req)
         }
-        if let tagUrl = URL(string: "\(apiRoot)/\(cleanTarget)/git/refs/tags/\(rel.tag_name)") {
+        if let tagUrl = URL(string: "https://\(apiRoot)/\(cleanTarget)/git/refs/tags/\(rel.tag_name)") {
             var treq = URLRequest(url: tagUrl)
             treq.httpMethod = "DELETE"
             _ = try? await authorizedRequest(request: treq)
@@ -794,7 +797,7 @@ class BuilderViewModel: ObservableObject {
         diagnosticMessage = l.t("正在拉取失敗任務日誌分析原因...", "正在拉取失败任务日志分析原因...", "Analyzing failed workflow logs...")
         fullFailureLog = nil
         do {
-            let jobsUrl = URL(string: "\(apiRoot)/\(builderRepo)/actions/runs/\(run.id)/jobs")!
+            let jobsUrl = URL(string: "https://\(apiRoot)/\(builderRepo)/actions/runs/\(run.id)/jobs")!
             let (data, _) = try await authorizedRequest(url: jobsUrl)
             struct StepInfo: Codable { let name: String; let conclusion: String? }
             struct JobInfo: Codable { let id: Int; let name: String; let conclusion: String?; let steps: [StepInfo]? }
@@ -805,11 +808,10 @@ class BuilderViewModel: ObservableObject {
                 return
             }
             let failedStepName = failedJob.steps?.first(where: { $0.conclusion == "failure" })?.name ?? "Unknown Step"
-            let logUrl = URL(string: "\(apiRoot)/\(builderRepo)/actions/jobs/\(failedJob.id)/logs")!
+            let logUrl = URL(string: "https://\(apiRoot)/\(builderRepo)/actions/jobs/\(failedJob.id)/logs")!
             let (logData, _) = try await authorizedRequest(url: logUrl)
             let fullLog = String(data: logData, encoding: .utf8) ?? ""
             fullFailureLog = fullLog
-
             var errorLines: [String] = []
             fullLog.enumerateLines { line,_ in
                 if line.contains("FATAL:") || line.contains("curl:") || line.contains("exit code") {
@@ -818,13 +820,11 @@ class BuilderViewModel: ObservableObject {
                 }
             }
             let errorSnippet = errorLines.joined(separator: "\n")
-
             let advice = diagnoseError(text: failedStepName + "\n" + fullLog)
             diagnosticMessage = l.t("失敗步驟：[" + failedStepName + "]\n", "失败步骤：[" + failedStepName + "]\n", "Failed Step: [" + failedStepName + "]\n")
             + (errorSnippet.isEmpty ? "" : ("🔍 關鍵錯誤行：\n" + errorSnippet + "\n\n"))
             + advice
             + "\n" + l.t("可展開原始日誌複製全部內容，提供給開發者排錯。", "可展开原始日志复制全部内容，提供给开发者排错。", "You may expand raw log and copy full text for developer debug.")
-
         } catch {
             diagnosticMessage = diagnoseError(text: error.localizedDescription)
         }
@@ -883,7 +883,7 @@ class BuilderViewModel: ObservableObject {
     }
 
     private func fetchRepoPublicKey() async throws -> (String, Data) {
-        let url = URL(string: "\(apiRoot)/\(builderRepo)/actions/secrets/public-key")!
+        let url = URL(string: "https://\(apiRoot)/\(builderRepo)/actions/secrets/public‑key")!
         let (data, _) = try await authorizedRequest(url: url)
         struct PubKeyResp: Codable { let key_id: String; let key: String }
         let res = try JSONDecoder().decode(PubKeyResp.self, from: data)
@@ -903,7 +903,7 @@ class BuilderViewModel: ObservableObject {
     }
 
     private func putSecret(name: String, encryptedValue: String, keyId: String) async throws {
-        let url = URL(string: "\(apiRoot)/\(builderRepo)/actions/secrets/\(name)")!
+        let url = URL(string: "https://\(apiRoot)/\(builderRepo)/actions/secrets/\(name)")!
         var req = URLRequest(url: url)
         req.httpMethod = "PUT"
         req.httpBody = try JSONSerialization.data(withJSONObject: ["encrypted_value": encryptedValue, "key_id": keyId])
@@ -911,7 +911,7 @@ class BuilderViewModel: ObservableObject {
     }
 
     private func triggerWorkflow(fileName: String) async throws {
-        let repoUrl = URL(string: "\(apiRoot)/\(builderRepo)")!
+        let repoUrl = URL(string: "https://\(apiRoot)/\(builderRepo)")!
         var targetRef = "main"
         do {
             let (repoData,_) = try await authorizedRequest(url: repoUrl)
@@ -924,7 +924,7 @@ class BuilderViewModel: ObservableObject {
                                                "警告：无法读取默认分支，使用 main 作为备用",
                                                "Warning: cannot get default branch, fallback to main")
         }
-        let url = URL(string: "\(apiRoot)/\(builderRepo)/actions/workflows/\(fileName)/dispatches")!
+        let url = URL(string: "https://\(apiRoot)/\(builderRepo)/actions/workflows/\(fileName)/dispatches")!
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         req.httpBody = try JSONSerialization.data(withJSONObject: ["ref": targetRef])
@@ -939,13 +939,11 @@ class BuilderViewModel: ObservableObject {
         var req = request
         req.setValue("Bearer \(githubToken)", forHTTPHeaderField: "Authorization")
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        req.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
-
+        req.setValue("2022‑11‑28", forHTTPHeaderField: "X‑GitHub‑Api‑Version")
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 30
         config.timeoutIntervalForResource = 120
         let session = URLSession(configuration: config)
-
         let (data, resp) = try await session.data(for: req)
         if let http = resp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
             let msg = String(data: data, encoding: .utf8) ?? "HTTP \(http.statusCode)"
@@ -1018,7 +1016,6 @@ struct CustomWorkflowEditorView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var selectedItem: WorkflowTemplateItem? = nil
     var l: L10n { L10n(lang: vm.appLang) }
-
     var body: some View {
         NavigationStack {
             List {
@@ -1080,13 +1077,11 @@ struct WorkflowSingleEditSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var editContent: String
     var l: L10n { L10n(lang: vm.appLang) }
-
     init(vm: BuilderViewModel, editItem: WorkflowTemplateItem) {
         self._editContent = State(initialValue: editItem.content)
         self.editItem = editItem
         self.vm = vm
     }
-
     var body: some View {
         NavigationStack {
             Text(editItem.fileName).font(.headline)
@@ -1212,4 +1207,10 @@ struct ContentView: View {
                 }
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
-                    Button(vm.l.t("完成
+                    Button(vm.l.t("完成", "完成", "Done")) {
+                        hideKeyboard()
+                    }
+                    .bold()
+                }
+            }
+            .sheet(isPresented: $showGuide) { GuideSheetView(l:

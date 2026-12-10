@@ -54,55 +54,55 @@ workflows:
           NEXT_VER="${NEXT_VER}"
           BUILD_NUM="${BUILD_NUM}"
           NOTES="${NOTES}"
-          PKG_HOST="github.com"
 
           mkdir -p ios_builder_app/Sources ios_builder_app/Assets.xcassets/AppIcon.appiconset
           cp Sources/NX2CloudBuilderApp.swift ios_builder_app/Sources/
 
           sed -i '' "s|let kCurrentAppVersion = \"[^\"]*\"|let kCurrentAppVersion = \"${NEXT_VER}\"|g" ios_builder_app/Sources/NX2CloudBuilderApp.swift
 
-          cat << 'ICONPY' > gen_icon.py
-          import zlib, struct, math
-          W = H = 1024
-          raw = bytearray()
-          for y in range(H):
-              raw.append(0)
-              ny = y / H
-              for x in range(W):
-                  nx = x / W
-                  dist = math.hypot(nx - 0.5, ny - 0.5)
-                  r = int(10 + 18 * (1 - ny) + (20 if dist < 0.36 else 0))
-                  g = int(18 + 45 * (1 - ny) + (90 if dist < 0.34 else 0))
-                  b = int(34 + 75 * (1 - ny) + (120 if dist < 0.34 else 0))
-                  if 0.32 <= dist <= 0.355:
-                      r, g, b = 30, 225, 245
-                  in_bolt = (
-                      (0.46 <= nx <= 0.56 and 0.26 <= ny <= 0.48 and (nx + ny * 0.45) <= 0.72) or
-                      (0.41 <= nx <= 0.59 and 0.45 <= ny <= 0.54) or
-                      (0.44 <= nx <= 0.54 and 0.52 <= ny <= 0.74 and (nx + ny * 0.45) >= 0.72)
-                  )
-                  if in_bolt:
-                      r, g, b = 110, 250, 255
-                  raw.extend((min(255, r), min(255, g), min(255, b), 255))
-          def chunk(tag, data):
-              return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
-          ihdr = struct.pack(">IIBBBBB", W, H, 8, 6, 0, 0, 0)
-          png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(bytes(raw), 6)) + chunk(b"IEND", b"")
-          with open("ios_builder_app/Assets.xcassets/AppIcon.appiconset/AppIcon.png", "wb") as f:
-              f.write(png)
-          ICONPY
-          python3 gen_icon.py
+          python3 - <<PY
+import zlib, struct, math
+W = H = 1024
+raw = bytearray()
+for y in range(H):
+    raw.append(0)
+    ny = y / H
+    for x in range(W):
+        nx = x / W
+        dist = math.hypot(nx - 0.5, ny - 0.5)
+        r = int(10 + 18 * (1 - ny) + (20 if dist < 0.36 else 0))
+        g = int(18 + 45 * (1 - ny) + (90 if dist < 0.34 else 0))
+        b = int(34 + 75 * (1 - ny) + (120 if dist < 0.34 else 0))
+        if 0.32 <= dist <= 0.355:
+            r, g, b = 30, 225, 245
+        in_bolt = (
+            (0.46 <= nx <= 0.56 and 0.26 <= ny <= 0.48 and (nx + ny * 0.45) <= 0.72) or
+            (0.41 <= nx <= 0.59 and 0.45 <= ny <= 0.54) or
+            (0.44 <= nx <= 0.54 and 0.52 <= ny <= 0.74 and (nx + ny * 0.45) >= 0.72)
+        )
+        if in_bolt:
+            r, g, b = 110, 250, 255
+        raw.extend((min(255, r), min(255, g), min(255, b), 255))
 
-          cat << 'EOF' > ios_builder_app/Assets.xcassets/AppIcon.appiconset/Contents.json
-          {
-            "images": [
-              { "filename": "AppIcon.png", "idiom": "universal", "platform": "ios", "size": "1024x1024" }
-            ],
-            "info": { "author": "xcode", "version": 1 }
-          }
-          EOF
+def chunk(tag, data):
+    return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
 
-          cat > ios_builder_app/project.yml <<'EOF'
+ihdr = struct.pack(">IIBBBBB", W, H, 8, 6, 0, 0, 0)
+png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(bytes(raw), 6)) + chunk(b"IEND", b"")
+with open("ios_builder_app/Assets.xcassets/AppIcon.appiconset/AppIcon.png", "wb") as f:
+    f.write(png)
+PY
+
+          cat > ios_builder_app/Assets.xcassets/AppIcon.appiconset/Contents.json <<'JSON'
+{
+  "images": [
+    { "filename": "AppIcon.png", "idiom": "universal", "platform": "ios", "size": "1024x1024" }
+  ],
+  "info": { "author": "xcode", "version": 1 }
+}
+JSON
+
+          cat > ios_builder_app/project.yml <<'PROJ'
 name: NX2CloudBuilder
 options:
   bundleIdPrefix: com.nx2apple
@@ -122,14 +122,17 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.nx2apple.cloudbuilder
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        MARKETING_VERSION: "${NEXT_VER}"
-        CURRENT_PROJECT_VERSION: "${BUILD_NUM}"
+        MARKETING_VERSION: "PLACEHOLDER_VER"
+        CURRENT_PROJECT_VERSION: "PLACEHOLDER_BUILD"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_CFBundleDisplayName: "NX2 雲端構建"
         CODE_SIGNING_ALLOWED: NO
-EOF
+PROJ
+
+          sed -i '' "s|PLACEHOLDER_VER|${NEXT_VER}|g" ios_builder_app/project.yml
+          sed -i '' "s|PLACEHOLDER_BUILD|${BUILD_NUM}|g" ios_builder_app/project.yml
 
           cd ios_builder_app
           xcodegen generate

@@ -102,34 +102,35 @@ workflows:
           }
           EOF
 
-          cat << EOF > ios_builder_app/project.yml
-          name: NX2CloudBuilder
-          options:
-            bundleIdPrefix: com.nx2apple
-          packages:
-            TweetNacl:
-              url: "https://${PKG_HOST}/bitmark-inc/tweetnacl-swiftwrap.git"
-              from: 1.0.2
-          targets:
-            NX2CloudBuilder:
-              type: application
-              platform: iOS
-              deploymentTarget: "17.0"
-              sources: [Sources, Assets.xcassets]
-              dependencies:
-                - package: TweetNacl
-              settings:
-                base:
-                  PRODUCT_BUNDLE_IDENTIFIER: com.nx2apple.cloudbuilder
-                  ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-                  MARKETING_VERSION: "${NEXT_VER}"
-                  CURRENT_PROJECT_VERSION: "${BUILD_NUM}"
-                  GENERATE_INFOPLIST_FILE: YES
-                  INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
-                  INFOPLIST_KEY_UILaunchScreen_Generation: YES
-                  INFOPLIST_KEY_CFBundleDisplayName: "NX2 雲端構建"
-                  CODE_SIGNING_ALLOWED: NO
-          EOF
+          # 直接用 bash 插值，唔再喺 yml 入面留 ${}
+          cat > ios_builder_app/project.yml <<YML
+name: NX2CloudBuilder
+options:
+  bundleIdPrefix: com.nx2apple
+packages:
+  TweetNacl:
+    url: "https://${PKG_HOST}/bitmark-inc/tweetnacl-swiftwrap.git"
+    from: 1.0.2
+targets:
+  NX2CloudBuilder:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources: [Sources, Assets.xcassets]
+    dependencies:
+      - package: TweetNacl
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.nx2apple.cloudbuilder
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        MARKETING_VERSION: "${NEXT_VER}"
+        CURRENT_PROJECT_VERSION: "${BUILD_NUM}"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_CFBundleDisplayName: "NX2 雲端構建"
+        CODE_SIGNING_ALLOWED: NO
+YML
 
           cd ios_builder_app
           xcodegen generate

@@ -25,11 +25,9 @@ workflows:
           CURRENT_TITLE=$(gh release view "cloud-builder-app" --repo "${REPO_SLUG}" --json name -q '.name' 2>/dev/null || echo "NX2CloudBuilder v2.4.9")
           CUR_VER=$(echo "$CURRENT_TITLE" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)
           [ -z "$CUR_VER" ] && CUR_VER="2.4.9"
-
           MAJOR=$(echo "$CUR_VER" | cut -d. -f1)
           MINOR=$(echo "$CUR_VER" | cut -d. -f2)
           PATCH=$(echo "$CUR_VER" | cut -d. -f3)
-
           BUMP="${BUMP_TYPE:-minor}"
           if [ "$BUMP" = "major" ]; then
             MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0
@@ -38,106 +36,71 @@ workflows:
           else
             PATCH=$((PATCH + 1))
           fi
-
           NEXT_VER="${MAJOR}.${MINOR}.${PATCH}"
           BUILD_NUM=$((MAJOR * 10000 + MINOR * 100 + PATCH))
           NOTES=$(git log -1 --pretty=%s)
-
           echo "NEXT_VER=${NEXT_VER}" >> $CM_ENV
           echo "BUILD_NUM=${BUILD_NUM}" >> $CM_ENV
           printf "NOTES='%s'\n" "${NOTES//\'/\'\\\'\'}" >> $CM_ENV
       - name: Prepare project & Build IPA
         script: |
-          set -e
-          NEXT_VER="${NEXT_VER}"
-          BUILD_NUM="${BUILD_NUM}"
-
-          mkdir -p ios_builder_app/Sources ios_builder_app/Assets.xcassets/AppIcon.appiconset
-          cp Sources/NX2CloudBuilderApp.swift ios_builder_app/Sources/
-
-          sed -i '' "s|let kCurrentAppVersion = \"[^\"]*\"|let kCurrentAppVersion = \"${NEXT_VER}\"|g" ios_builder_app/Sources/NX2CloudBuilderApp.swift
-
-          B64="aW1wb3J0IHpsaWIsIHN0cnVjdCwgbWF0aA0KVyA9IEggPSAxMDI0DQpyYXcgPSBieXRlYXJyYXkoKQ0KZm9yIHkgaW4gcmFuZ2UoSCk6DQogICAgcmF3LmFwcGVuZDApDQogICAgbnkgPSB5IC8gSA0KICAgIGZvciB4IGluIHJhbmdlKFcpOg0KICAgICAgICBueCA9IHggLyBXDQogICAgICAgIGRpc3Q9bWF0aC5oeXBvdCg4eC0wLjUsIG55LTAuNSkNCiAgICAgICAgciA9IGludCgxMCArIDE4ICogKDEgLSBueSkgKyAyMCBpZiBkaXN0IDwgMC4zNiBlbHNlIDApDQogICAgICAgIGcgPSBpbnQoMTggKyA0NSAqICgxIC0gbnkgKSArIDkwIGlmIGRpc3QgPCAwLjM0IGVsc2UgMCkNCiAgICAgICAgYiA9IGludCgzNCArIDc1ICogKDEgLSBueSkgKyAxMjAgaWYgZGlzdCA8IDAuMzQgZWxzZSAwKQ0KICAgICAgICBpZiAwLjMyIDw9IGRpc3QgPD0gMC4zNTU6DQogICAgICAgICAgIHIsIGcsIGIgPSAzMCwgMjI1LCAyNDUNCiAgICAgICAgaW5fYm9sdCA9ICg0NiA8PSBueCA8PSAwLjU2IGFuZCAwLjI2IDw9IG55IDw9IDAuNDggYW5kIChuK3h*MC40NSkgPD0gMC43Mikgb3IgKDAuNDEgPD0gbnggPD0gMC41OSBhbmQgMC40NSA8PSBueSA8PSAwLjU0KSBvciAoMC40NCA8PSBueCA8PSAwLjU0IGFuZCAwLjUyIDw9IG55IDw9IDAuNzQgYW5kIChuK3h*MC40NSkgPj0gMC43MikNCiAgICAgICAgaWYgaW5fYm9sdDoNCiAgICAgICAgICAgIHIsIGcsIGIgPSAxMTAsIDI1MCwgMjU1DQogICAgICAgIHJhdy5leHRlbmQoKG1pbmgyNTUscilksbWluKDI1NSxnKSxtaW4oMjU1LGIpLDI1NSkpDQoNCmRlZiBjaHVuKHRhZywgZGF0YSk6DQogICAgcmV0dXJuIHN0cnVjdC5wYWNrKj4SCyB0YWcgKyBkYXRhICsgc3RydWN0LnBhY2soIj4SCyIsIHpsaWIuY3JjMzIoZGF0YSkgJiBveGZmZmZmZmYpDQoNaWhkciA9IHN0cnVjdC5wYWNrKj4SQUJJQywgVywgSCwgOCwgNiwgMCwgMCwgMCkNCnBuZyA9IGIiXhg5UE5HXA0YQ0YgIiArIGNodW5rKGIiSUhEUiIsIGloderkgKSwgY2h1bmsoYklEQVQiLCB6bGliLmNvbXByZXNzKGJ5dGVzKHJhdyksIDYpKSwgY2h1bmsoYklFTkQiLCIiKSkNCndpdGggb3BlbKCiYWlvc19idWlsZGVyX2FwcC9Bc3NldHMuemNhc3NldHMvQXBwSWNvbi5hcHBpY29uc2V0L0FwcEljb24ucG5nIiwgIndiKSIgYXMgZjoNCiAgICBmLndyaXRlKHBuZyk="
-          echo "$B64" | base64 -d > gen_icon.py
-          python3 gen_icon.py
-          rm gen_icon.py
-
-          cat > ios_builder_app/Assets.xcassets/AppIcon.appiconset/Contents.json <<'JSON'
-          {
-            "images": [
-              { "filename": "AppIcon.png", "idiom": "universal", "platform": "ios", "size": "1024x1024" }
-            ],
-            "info": { "author": "xcode", "version": 1 }
-          }
-          JSON
-
-          cat > ios_builder_app/project.yml <<'PROJ'
-          name: NX2CloudBuilder
-          options:
-            bundleIdPrefix: com.nx2apple
-          packages:
-            TweetNacl:
-              url: "https://github.com/bitmark-inc/tweetnacl-swiftwrap.git"
-              from: 1.0.2
-          targets:
-            NX2CloudBuilder:
-              type: application
-              platform: iOS
-              deploymentTarget: "17.0"
-              sources: [Sources, Assets.xcassets]
-              dependencies:
-                - package: TweetNacl
-              settings:
-                base:
-                  PRODUCT_BUNDLE_IDENTIFIER: com.nx2apple.cloudbuilder
-                  ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-                  MARKETING_VERSION: PLACEHOLDER_VER
-                  CURRENT_PROJECT_VERSION: PLACEHOLDER_BUILD
-                  GENERATE_INFOPLIST_FILE: YES
-                  INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
-                  INFOPLIST_KEY_UILaunchScreen_Generation: YES
-                  INFOPLIST_KEY_CFBundleDisplayName: "NX2 雲端構建"
-                  CODE_SIGNING_ALLOWED: NO
-          PROJ
-
-          sed -i '' "s|PLACEHOLDER_VER|${NEXT_VER}|g" ios_builder_app/project.yml
-          sed -i '' "s|PLACEHOLDER_BUILD|${BUILD_NUM}|g" ios_builder_app/project.yml
-
-          cd ios_builder_app
-          xcodegen generate
-          xcodebuild -project NX2CloudBuilder.xcodeproj -scheme NX2CloudBuilder -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO > build.log 2>&1 || {
-            echo "=== Xcodebuild Error Log ==="
-            grep -i "error:" build.log || true
-            exit 1
-          }
-
-          mkdir -p Payload
-          cp -R build/Build/Products/Release-iphoneos/NX2CloudBuilder.app Payload/
-          codesign --force --deep --sign - Payload/NX2CloudBuilder.app
-
+          set -e; \
+          NEXT_VER="${NEXT_VER}"; \
+          BUILD_NUM="${BUILD_NUM}"; \
+          mkdir -p ios_builder_app/Sources ios_builder_app/Assets.xcassets/AppIcon.appiconset; \
+          cp Sources/NX2CloudBuilderApp.swift ios_builder_app/Sources/; \
+          sed -i '' "s|let kCurrentAppVersion = \"[^\"]*\"|let kCurrentAppVersion = \"${NEXT_VER}\"|g" ios_builder_app/Sources/NX2CloudBuilderApp.swift; \
+          python3 -c "import zlib,struct,math;W=H=1024;raw=bytearray();for y in range(H):raw.append(0);ny=y/H;for x in range(W):nx=x/W;dist=math.hypot(nx-0.5,ny-0.5);r=int(10+18*(1-ny)+20 if dist<0.36 else 0);g=int(18+45*(1-ny)+90 if dist<0.34 else 0);b=int(34+75*(1-ny)+120 if dist<0.34 else 0);if 0.32<=dist<=0.355:r,g,b=30,225,245;in_bolt=(0.46<=nx<=0.56 and 0.26<=ny<=0.48 and (nx+ny*0.45)<=0.72) or (0.41<=nx<=0.59 and 0.45<=ny<=0.54) or (0.44<=nx<=0.54 and 0.52<=ny<=0.74 and (nx+ny*0.45)>=0.72);if in_bolt:r,g,b=110,250,255;raw.extend((min(255,r),min(255,g),min(255,b),255)));def chunk(tag,data):return struct.pack('>4s',tag)+data+struct.pack('>I',zlib.crc32(data)&0xffffffff);ihdr=struct.pack('>4s2I2B5B',b'IHDR',W,H,8,6,0,0,0);png=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',ihdr)+chunk(b'IDAT',zlib.compress(bytes(raw),6))+chunk(b'IEND',b'');open('ios_builder_app/Assets.xcassets/AppIcon.appiconset/AppIcon.png','wb').write(png)"; \
+          echo '{ "images": [ { "filename": "AppIcon.png", "idiom": "universal", "platform": "ios", "size": "1024x1024" } ], "info": { "author": "xcode", "version": 1 } }' > ios_builder_app/Assets.xcassets/AppIcon.appiconset/Contents.json; \
+          echo 'name: NX2CloudBuilder' > ios_builder_app/project.yml; \
+          echo 'options:' >> ios_builder_app/project.yml; \
+          echo '  bundleIdPrefix: com.nx2apple' >> ios_builder_app/project.yml; \
+          echo 'packages:' >> ios_builder_app/project.yml; \
+          echo '  TweetNacl:' >> ios_builder_app/project.yml; \
+          echo '    url: "https://github.com/bitmark-inc/tweetnacl-swiftwrap.git"' >> ios_builder_app/project.yml; \
+          echo '    from: 1.0.2' >> ios_builder_app/project.yml; \
+          echo 'targets:' >> ios_builder_app/project.yml; \
+          echo '  NX2CloudBuilder:' >> ios_builder_app/project.yml; \
+          echo '    type: application' >> ios_builder_app/project.yml; \
+          echo '    platform: iOS' >> ios_builder_app/project.yml; \
+          echo '    deploymentTarget: "17.0"' >> ios_builder_app/project.yml; \
+          echo '    sources: [Sources, Assets.xcassets]' >> ios_builder_app/project.yml; \
+          echo '    dependencies:' >> ios_builder_app/project.yml; \
+          echo '      - package: TweetNacl' >> ios_builder_app/project.yml; \
+          echo '    settings:' >> ios_builder_app/project.yml; \
+          echo '      base:' >> ios_builder_app/project.yml; \
+          echo '        PRODUCT_BUNDLE_IDENTIFIER: com.nx2apple.cloudbuilder' >> ios_builder_app/project.yml; \
+          echo '        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon' >> ios_builder_app/project.yml; \
+          echo '        MARKETING_VERSION: PLACEHOLDER_VER' >> ios_builder_app/project.yml; \
+          echo '        CURRENT_PROJECT_VERSION: PLACEHOLDER_BUILD' >> ios_builder_app/project.yml; \
+          echo '        GENERATE_INFOPLIST_FILE: YES' >> ios_builder_app/project.yml; \
+          echo '        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES' >> ios_builder_app/project.yml; \
+          echo '        INFOPLIST_KEY_UILaunchScreen_Generation: YES' >> ios_builder_app/project.yml; \
+          echo '        INFOPLIST_KEY_CFBundleDisplayName: "NX2 雲端構建"' >> ios_builder_app/project.yml; \
+          echo '        CODE_SIGNING_ALLOWED: NO' >> ios_builder_app/project.yml; \
+          sed -i '' "s|PLACEHOLDER_VER|${NEXT_VER}|g" ios_builder_app/project.yml; \
+          sed -i '' "s|PLACEHOLDER_BUILD|${BUILD_NUM}|g" ios_builder_app/project.yml; \
+          cd ios_builder_app; \
+          xcodegen generate; \
+          xcodebuild -project NX2CloudBuilder.xcodeproj -scheme NX2CloudBuilder -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO > build.log 2>&1 || { echo "=== Xcodebuild Error Log ==="; grep -i "error:" build.log || true; exit 1; }; \
+          mkdir -p Payload; \
+          cp -R build/Build/Products/Release-iphoneos/NX2CloudBuilder.app Payload/; \
+          codesign --force --deep --sign - Payload/NX2CloudBuilder.app; \
           zip -ry -5 NX2CloudBuilder.ipa Payload
       - name: Upload & Changelog
         script: |
-          set -e
-          TODAY=$(date -u +"%Y-%m-%d")
-          NEXT_VER="${NEXT_VER}"
-          NOTES="${NOTES}"
-          REPO_SLUG="${REPO_SLUG}"
-
-          gh release view "cloud-builder-app" --repo "${REPO_SLUG}" >/dev/null 2>&1 || gh release create "cloud-builder-app" --repo "${REPO_SLUG}" --title "NX2CloudBuilder v${NEXT_VER}" --notes "v${NEXT_VER}"
-          gh release edit "cloud-builder-app" --repo "${REPO_SLUG}" --title "NX2CloudBuilder v${NEXT_VER}" --notes "v${NEXT_VER} (${TODAY}): ${NOTES}"
-          gh release upload "cloud-builder-app" ios_builder_app/NX2CloudBuilder.ipa --repo "${REPO_SLUG}" --clobber
-
-          git config user.name "NX2CloudBuilder Bot"
-          git config user.email "bot@noreply.local"
-          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${REPO_SLUG}.git"
-          git pull --rebase origin main || true
-
-          if grep -q "<!-- CHANGELOG_START -->" README.md; then
-            sed -i '' "s|<!-- CHANGELOG_START -->|<!-- CHANGELOG_START -->\n- **v${NEXT_VER}** (${TODAY}): ${NOTES}|g" README.md
-            git add README.md
-            git commit -m "docs: update changelog v${NEXT_VER} [skip ci]" || true
-            git push origin main || true
-          fi
+          set -e; \
+          TODAY=$(date -u +"%Y-%m-%d"); \
+          NEXT_VER="${NEXT_VER}"; \
+          NOTES="${NOTES}"; \
+          REPO_SLUG="${REPO_SLUG}"; \
+          gh release view "cloud-builder-app" --repo "${REPO_SLUG}" >/dev/null 2>&1 || gh release create "cloud-builder-app" --repo "${REPO_SLUG}" --title "NX2CloudBuilder v${NEXT_VER}" --notes "v${NEXT_VER}"; \
+          gh release edit "cloud-builder-app" --repo "${REPO_SLUG}" --title "NX2CloudBuilder v${NEXT_VER}" --notes "v${NEXT_VER} (${TODAY}): ${NOTES}"; \
+          gh release upload "cloud-builder-app" ios_builder_app/NX2CloudBuilder.ipa --repo "${REPO_SLUG}" --clobber; \
+          git config user.name "NX2CloudBuilder Bot"; \
+          git config user.email "bot@noreply.local"; \
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${REPO_SLUG}.git"; \
+          git pull --rebase origin main || true; \
+          if grep -q "<!-- CHANGELOG_START -->" README.md; then sed -i '' "s|<!-- CHANGELOG_START -->|<!-- CHANGELOG_START -->\n- **v${NEXT_VER}** (${TODAY}): ${NOTES}|g" README.md; git add README.md; git commit -m "docs: update changelog v${NEXT_VER} [skip ci]" || true; git push origin main || true; fi
     artifacts:
       - ios_builder_app/NX2CloudBuilder.ipa

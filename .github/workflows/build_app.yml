@@ -1,167 +1,140 @@
 name: Build NX2CloudBuilder iOS App
 
-on:
-  push:
-    branches: [ main ]
-  workflow_dispatch:
+on: push: branches: [main] paths: - 'Sources/NX2CloudBuilderApp.swift' workflow_dispatch: inputs: release_notes: description: "更新說明（留空則自動讀取最新 Commit 訊息）" required: false default: "" bump_type: description: "版本遞增 (patch=2.4.x / minor=2.5.0 / major=3.0.0)" required: false default: "minor" type: choice options: - patch - minor - major
 
-jobs:
-  build:
-    runs-on: macos-15
-    name: Build NX2CloudBuilder iOS App
+permissions: contents: write
+
+jobs: build_app: runs-on: macos-latest env: GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+steps:
+  - name: Checkout repository
+    uses: actions/checkout@v4
+
+  - name: Install tools
+    run: brew install xcodegen p7zip
+
+  - name: Calculate Next Version
+    id: ver
+    run: |
+      CURRENT_TITLE=$(gh release view "cloud-builder-app" --repo "${{ github.repository }}" --json name -q '.name' 2>/dev/null || echo "NX2CloudBuilder v2.4.9")
+      CUR_VER=$(echo "$CURRENT_TITLE" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)
+      [ -z "$CUR_VER" ] && CUR_VER="2.4.9"
+      MAJOR=$(echo "$CUR_VER" | cut -d. -f1)
+      MINOR=$(echo "$CUR_VER" | cut -d. -f2)
+      PATCH=$(echo "$CUR_VER" | cut -d. -f3)
+      BUMP="${{ github.event.inputs.bump_type }}"
+      [ -z "$BUMP" ] && BUMP="patch"
+      if [ "$BUMP" = "major" ]; then
+        MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0
+      elif [ "$BUMP" = "minor" ]; then
+        MINOR=$((MINOR + 1)); PATCH=0
+      else
+        PATCH=$((PATCH + 1))
+      fi
+      NEXT_VER="${MAJOR}.${MINOR}.${PATCH}"
+      BUILD_NUM=$((MAJOR * 10000 + MINOR * 100 + PATCH))
+      NOTES="${{ github.event.inputs.release_notes }}"
+      [ -z "$NOTES" ] && NOTES=$(git log -1 --pretty=%s)
+      echo "next_ver=${NEXT_VER}" >> "$GITHUB_OUTPUT"
+      echo "build_num=${BUILD_NUM}" >> "$GITHUB_OUTPUT"
+      echo "notes=${NOTES}" >> "$GITHUB_OUTPUT"
+  - name: Generate App Icon, Xcode Project & Build IPA
+    run: |
+      NEXT_VER="${{ steps.ver.outputs.next_ver }}"
+      BUILD_NUM="${{ steps.ver.outputs.build_num }}"
+      PKG_HOST="github.com"
+      mkdir -p ios_builder_app/Sources ios_builder_app/Assets.xcassets/AppIcon.appiconset
+      cp Sources/NX2CloudBuilderApp.swift ios_builder_app/Sources/
+      sed -i '' "s|let kCurrentAppVersion = \"[^\"]*\"|let kCurrentAppVersion = \"${NEXT_VER}\"|g" ios_builder_app/Sources/NX2CloudBuilderApp.swift
+      cat << 'ICONPY' > gen_icon.py
+      import zlib, struct, math
+      W = H = 1024
+      raw = bytearray()
+      for y in range(H):
+          raw.append(0)
+          ny = y / H
+          for x in range(W):
+              nx = x / W
+              dist = math.hypot(nx - 0.5, ny - 0.5)
+              r = int(10 + 18 * (1 - ny) + (20 if dist < 0.36 else 0))
+              g = int(18 + 45 * (1 - ny) + (90 if dist < 0.34 else 0))
+              b = int(34 + 75 * (1 - ny) + (120 if dist < 0.34 else 0))
+              if 0.32 <= dist <= 0.355:
+                  r, g, b = 30, 225, 245
+              in_bolt = (
+                  (0.46 <= nx <= 0.56 and 0.26 <= ny <= 0.48 and (nx + ny * 0.45) <= 0.72) or
+                  (0.41 <= nx <= 0.59 and 0.45 <= ny <= 0.54) or
+                  (0.44 <= nx <= 0.54 and 0.52 <= ny <= 0.74 and (nx + ny * 0.45) >= 0.72)
+              )
+              if in_bolt:
+                  r, g, b = 110, 250, 255
+              raw.extend((min(255, r), min(255, g), min(255, b), 255))
+      def chunk(tag, data):
+          return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
+      ihdr = struct.pack(">IIBBBBB", W, H, 8, 6, 0, 0, 0)
+      png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(bytes(raw), 6)) + chunk(b"IEND", b"")
+      with open("ios_builder_app/Assets.xcassets/AppIcon.appiconset/AppIcon.png", "wb") as f:
+          f.write(png)
+      ICONPY
+      python3 gen_icon.py
+      cat << 'EOF' > ios_builder_app/Assets.xcassets/AppIcon.appiconset/Contents.json
+      {
+        "images": [
+          { "filename": "AppIcon.png", "idiom": "universal", "platform": "ios", "size": "1024x1024" }
+        ],
+        "info": { "author": "xcode", "version": 1 }
+      }
+      EOF
+      cat << EOF > ios_builder_app/project.yml
+      name: NX2CloudBuilder
+      options:
+        bundleIdPrefix: com.nx2apple
+      packages:
+        TweetNacl:
+          url: "https://${PKG_HOST}/bitmark-inc/tweetnacl-swiftwrap.git"
+          from: 1.0.2
+      targets:
+        NX2CloudBuilder:
+          type: application
+          platform: iOS
+          deploymentTarget: "17.0"
+          sources: [Sources, Assets.xcassets]
+          dependencies:
+            - package: TweetNacl
+          settings:
+            base:
+              PRODUCT_BUNDLE_IDENTIFIER: com.nx2apple.cloudbuilder
+              ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+              MARKETING_VERSION: "${NEXT_VER}"
+              CURRENT_PROJECT_VERSION: "${BUILD_NUM}"
+              GENERATE_INFOPLIST_FILE: YES
+              INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+              INFOPLIST_KEY_UILaunchScreen_Generation: YES
+              INFOPLIST_KEY_CFBundleDisplayName: "NX2 雲端構建"
+              CODE_SIGNING_ALLOWED: NO
+      EOF
+      cd ios_builder_app
+      xcodegen generate
+      xcodebuild -project NX2CloudBuilder.xcodeproj -scheme NX2CloudBuilder -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO > build.log 2>&1 || { grep -i -C 2 "error:" build.log; exit 1; }
+      mkdir -p Payload
+      cp -R build/Build/Products/Release-iphoneos/NX2CloudBuilder.app Payload/
+      codesign --force --deep --sign - Payload/NX2CloudBuilder.app
+      7z a -tzip -mx=5 NX2CloudBuilder.ipa Payload
+  - name: Upload IPA & Auto-Update Changelog
     env:
-      BUMP_TYPE: minor
-      BUNDLE_ID: com.nx2apple.cloudbuilder
-      APP_NAME: NX2 雲端構建
-      IOS_MIN: "17.0"
-    steps:
-      - name: Checkout source
-        uses: actions/checkout@v4
-
-      - name: Install homebrew dependencies
-        run: |
-          brew install xcodegen gh p7zip
-
-      - name: Calculate version & build number
-        id: version
-        run: |
-          set -euo pipefail
-          RAW_VER=$(gh release view cloud-builder-app --json tagName --jq '.tagName' 2>/dev/null || echo "v2.4.0")
-          BASE=${RAW_VER#v}
-          IFS='.' read -r MAJOR MINOR PATCH <<< "$BASE"
-          if [[ "${{ env.BUMP_TYPE }}" == "minor" ]]; then
-            MINOR=$((MINOR + 1))
-          else
-            PATCH=$((PATCH + 1))
-          fi
-          NEXT_VER="v${MAJOR}.${MINOR}.${PATCH}"
-          BUILD_NUM=$(gh release view cloud-builder-app --json id --jq '.id' 2>/dev/null || echo "1")
-          NOTES=$(git log -1 --pretty=%B)
-          echo "NEXT_VER=${NEXT_VER}" >> "$GITHUB_ENV"
-          echo "BUILD_NUM=${BUILD_NUM}" >> "$GITHUB_ENV"
-          echo "NOTES<<EOF" >> "$GITHUB_ENV"
-          echo "${NOTES}" >> "$GITHUB_ENV"
-          echo "EOF" >> "$GITHUB_ENV"
-
-      - name: Prepare iOS builder folder
-        run: |
-          set -euo pipefail
-          rm -rf ios_builder_app
-          mkdir -p ios_builder_app/Sources ios_builder_app/Assets.xcassets/AppIcon.appiconset
-          cp -r Sources/* ios_builder_app/Sources/
-
-      - name: Patch app version constant by Python
-        run: |
-          python3 - <<PY
-import pathlib
-src = pathlib.Path("ios_builder_app/Sources/NX2CloudBuilderApp.swift")
-txt = src.read_text(encoding="utf-8")
-txt = txt.replace('kCurrentAppVersion = "PLACEHOLDER"', f'kCurrentAppVersion = "${{ env.NEXT_VER }}"')
-src.write_text(txt, encoding="utf-8")
-PY
-
-      - name: Generate AppIcon PNG
-        run: |
-          python3 - <<PY
-from PIL import Image, ImageDraw, ImageFont
-sz = 1024
-im = Image.new("RGBA", (sz, sz), (20, 20, 25, 255))
-dr = ImageDraw.Draw(im)
-dr.regular_polygon((sz//2, sz//2, sz//2 - 40), 6, fill=(40, 120, 255))
-dr.text((sz//2, sz//2), "⚡", anchor="mm", font_size=380, fill="white")
-im.save("ios_builder_app/Assets.xcassets/AppIcon.appiconset/AppIcon.png")
-PY
-
-      - name: Write Contents.json for icon
-        run: |
-          cat > ios_builder_app/Assets.xcassets/AppIcon.appiconset/Contents.json <<'JSON'
-{
-  "images": [
-    {
-      "size": "1024x1024",
-      "idiom": "ios-marketing",
-      "scale": "1x",
-      "filename": "AppIcon.png"
-    }
-  ],
-  "info": { "version": 1, "author": "xcodegen" }
-}
-JSON
-
-      - name: Write project.yml
-        run: |
-          cat > ios_builder_app/project.yml <<'YML'
-name: NX2CloudBuilder
-options:
-  bundleIdPrefix: com.nx2apple.cloudbuilder
-  deploymentTarget:
-    iOS: "17.0"
-  xcodeVersion: "16.0"
-settings:
-  base:
-    CODE_SIGNING_ALLOWED: NO
-    CODE_SIGNING_REQUIRED: NO
-targets:
-  NX2CloudBuilder:
-    type: application
-    platform: iOS
-    sources:
-      - path: Sources
-      - path: Assets.xcassets
-    dependencies:
-      - package: TweetNacl
-    info:
-      properties:
-        CFBundleDisplayName: "NX2 雲端構建"
-        CFBundleName: "NX2CloudBuilder"
-YML
-
-      - name: Generate Xcode project
-        run: |
-          cd ios_builder_app
-          xcodegen generate
-
-      - name: Xcode build release
-        run: |
-          cd ios_builder_app
-          xcodebuild -project NX2CloudBuilder.xcodeproj -scheme NX2CloudBuilder -configuration Release -destination generic/platform=iOS -derivedDataPath ./build 2>&1 | tee build.log
-
-      - name: Package IPA
-        run: |
-          set -euo pipefail
-          cd ios_builder_app
-          APP_PATH=$(find ./build -name "*.app" | head -n 1)
-          mkdir -p Payload
-          cp -R "${APP_PATH}" Payload/
-          codesign --sign - --force --preserve-metadata=entitlements,requirements,flags,runtime Payload/*.app
-          7z a -tzip ../NX2CloudBuilder.ipa Payload/
-
-      - name: Upload IPA artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: NX2CloudBuilder.ipa
-          path: NX2CloudBuilder.ipa
-
-      - name: Update GitHub Release
-        run: |
-          set -euo pipefail
-          export GH_TOKEN=${{ secrets.GITHUB_TOKEN }}
-          if gh release view cloud-builder-app >/dev/null 2>&1; then
-            gh release edit cloud-builder-app --title "${{ env.NEXT_VER }}" --notes "${{ env.NOTES }}" --clobber NX2CloudBuilder.ipa
-          else
-            gh release create cloud-builder-app --title "${{ env.NEXT_VER }}" --notes "${{ env.NOTES }}" NX2CloudBuilder.ipa
-          fi
-
-      - name: Append changelog to README
-        continue-on-error: true
-        run: |
-          set -euo pipefail
-          git config --global user.name "NX2 Bot"
-          git config --global user.email "bot@nx2apple.local"
-          MARKER_START="<!-- CHANGELOG_START -->"
-          if grep -q "${MARKER_START}" README.md; then
-            sed -i '' "/${MARKER_START}/a\\n- ${{ env.NEXT_VER }}: ${{ env.NOTES }}" README.md
-            git add README.md
-            git commit -m "chore: update changelog [skip ci]"
-            git push
-          fi
+      NEXT_VER: ${{ steps.ver.outputs.next_ver }}
+      NOTES: ${{ steps.ver.outputs.notes }}
+    run: |
+      TODAY=$(date -u +"%Y-%m-%d")
+      gh release view "cloud-builder-app" --repo "${{ github.repository }}" >/dev/null 2>&1 || gh release create "cloud-builder-app" --repo "${{ github.repository }}" --title "NX2CloudBuilder v${NEXT_VER}" --notes "v${NEXT_VER}"
+      gh release edit "cloud-builder-app" --repo "${{ github.repository }}" --title "NX2CloudBuilder v${NEXT_VER}" --notes "v${NEXT_VER} (${TODAY}): ${NOTES}"
+      gh release upload "cloud-builder-app" ios_builder_app/NX2CloudBuilder.ipa --repo "${{ github.repository }}" --clobber
+      git config user.name "NX2CloudBuilder Bot"
+      git config user.email "bot@noreply.local"
+      git pull --rebase origin main || true
+      if grep -q "<!-- CHANGELOG_START -->" README.md; then
+        TODAY="$TODAY" python3 -c 'import os; ver, today, notes = os.environ["NEXT_VER"], os.environ["TODAY"], os.environ["NOTES"]; txt = open("README.md", encoding="utf-8").read().replace("<!-- CHANGELOG_START -->", f"<!-- CHANGELOG_START -->\n- **v{ver}** ({today}): {notes}", 1); open("README.md", "w", encoding="utf-8").write(txt)'
+        git add README.md
+        git commit -m "docs: update changelog v${NEXT_VER}" || true
+        git push origin main || true
+      fi

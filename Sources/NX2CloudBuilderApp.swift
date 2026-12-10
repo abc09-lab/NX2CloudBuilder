@@ -126,11 +126,11 @@ struct WorkflowTemplateItem: Identifiable {
 @MainActor
 class BuilderViewModel: ObservableObject {
     @AppStorage("appLang") var appLang: AppLang = .zhHant
-    @AppStorage("builderRepo") var builderRepo = "abc09‑lab/NX2Apple"
+    @AppStorage("builderRepo") var builderRepo = "abc09-lab/NX2Apple"
     @AppStorage("targetRepo") var targetRepo = ""
     @AppStorage("savedReposJSON") var savedReposJSON = "[]"
     @AppStorage("runTagMapJSON") var runTagMapJSON = "{}"
-    @AppStorage("releaseTag") var releaseTag = "game‑new"
+    @AppStorage("releaseTag") var releaseTag = "game-new"
     @AppStorage("selectedMode") var selectedMode: BuildMode = .standalone
 
     @Published var githubToken = ""
@@ -227,7 +227,7 @@ class BuilderViewModel: ObservableObject {
             return mapped
         }
         let p = (run.path ?? "").lowercased()
-        if p.hasSuffix("build_nx2apple_shell.yml") { return "nx2apple‑shell" }
+        if p.hasSuffix("build_nx2apple_shell.yml") { return "nx2apple-shell" }
         return nil
     }
 
@@ -369,11 +369,11 @@ class BuilderViewModel: ObservableObject {
             .replacingOccurrences(of: " ", with: "-")
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_."))
         let cleaned = trimmed.unicodeScalars.filter { allowed.contains($0) }.map(String.init).joined()
-        return cleaned.isEmpty ? "game‑build" : cleaned
+        return cleaned.isEmpty ? "game-build" : cleaned
     }
 
     func checkForAppUpdate() async {
-        guard let url = URL(string: "https://\(apiRoot)/abc09‑lab/NX2CloudBuilder/releases/tags/cloud‑builder‑app") else { return }
+        guard let url = URL(string: "https://\(apiRoot)/abc09-lab/NX2CloudBuilder/releases/tags/cloud-builder-app") else { return }
         var req = URLRequest(url: url)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         if !githubToken.isEmpty {
@@ -417,7 +417,7 @@ class BuilderViewModel: ObservableObject {
                 statusLog = l.t("正在檢查工作流 (" + s + "/3): " + file,
                                 "正在检查工作流 (" + s + "/3): " + file,
                                 "Checking workflow (" + s + "/3): " + file)
-                guard let tplUrl = URL(string: "https://\(templateRoot)/abc09‑lab/NX2CloudBuilder/main/templates/\(file)") else { continue }
+                guard let tplUrl = URL(string: "https://\(templateRoot)/abc09-lab/NX2CloudBuilder/main/templates/\(file)") else { continue }
                 let (tplData, tplResp) = try await URLSession.shared.data(from: tplUrl)
                 guard (tplResp as? HTTPURLResponse)?.statusCode == 200 else {
                     throw NSError(domain: "Template", code: 404, userInfo: [NSLocalizedDescriptionKey: "404 \(file)"])
@@ -453,7 +453,7 @@ class BuilderViewModel: ObservableObject {
                 statusLog = l.t("正在部署工作流 (" + s + "/3): " + file,
                                 "正在部署工作流 (" + s + "/3): " + file,
                                 "Deploying workflow (" + s + "/3): " + file)
-                guard let tplUrl = URL(string: "https://\(templateRoot)/abc09‑lab/NX2CloudBuilder/main/templates/\(file)") else { continue }
+                guard let tplUrl = URL(string: "https://\(templateRoot)/abc09-lab/NX2CloudBuilder/main/templates/\(file)") else { continue }
                 let (tplData, _) = try await URLSession.shared.data(from: tplUrl)
                 let targetUrl = URL(string: "https://\(apiRoot)/\(builderRepo)/contents/.github/workflows/\(file)")!
                 var existingSha: String? = nil
@@ -490,7 +490,6 @@ class BuilderViewModel: ObservableObject {
             let url = URL(string: "https://\(apiRoot)/\(builderRepo)/contents/.github/workflows/\(name)")!
             do {
                 let (data, resp) = try await authorizedRequest(url: url)
-                // ----------修復#2：加上可選鏈 ? ----------
                 guard (resp as? HTTPURLResponse)?.statusCode == 200 else {
                     items.append(WorkflowTemplateItem(fileName: name, content: "", remoteSha: nil))
                     continue
@@ -533,9 +532,8 @@ class BuilderViewModel: ObservableObject {
         let fileList = ["build_nx2apple.yml", "build_nx2apple2.yml", "build_nx2apple_shell.yml"]
         var items: [WorkflowTemplateItem] = []
         for name in fileList {
-            guard let tplUrl = URL(string: "https://\(templateRoot)/abc09‑lab/NX2CloudBuilder/main/templates/\(name)") else { continue }
+            guard let tplUrl = URL(string: "https://\(templateRoot)/abc09-lab/NX2CloudBuilder/main/templates/\(name)") else { continue }
             let (data, resp) = try await URLSession.shared.data(from: tplUrl)
-            // ----------修復#3：加上可選鏈 ? ----------
             guard (resp as? HTTPURLResponse)?.statusCode == 200 else { continue }
             let text = String(data:data, encoding:.utf8) ?? ""
             items.append(WorkflowTemplateItem(fileName: name, content: text, remoteSha: nil))
@@ -604,15 +602,14 @@ class BuilderViewModel: ObservableObject {
                 secrets["GAME_ZIP_PASS"] = p.isEmpty ? "none" : p
             }
             for (name, val) in secrets {
-                // ----------修復#1：拆分兩行加密邏輯 ----------
                 let encryptedB64 = try encryptSecret(value: val, publicKeyData: publicKeyData)
                 try await putSecret(name: name, encryptedValue: encryptedB64, keyId: keyId)
             }
             statusLog = l.t("4/4 正在點火啟動雲端 macOS ARM64 編譯...", "4/4 正在点火启动云端 macOS ARM64 编译...", "4/4 Dispatching cloud macOS ARM64 runner...")
             let prevMaxId = allBuildRuns.map(\.id).max() ?? 0
             try await triggerWorkflow(fileName: selectedMode.rawValue)
-            statusLog = l.t("已成功點火！雲端 Mac 正在編譯中（已保存配置）", "已成功点火！云端 Mac 正在编译中（已保存配置）", "Build started! Profile auto‑saved")
-            let tagToBind = selectedMode == .shellOnly ? "nx2apple‑shell" : cleanTag
+            statusLog = l.t("已成功點火！雲端 Mac 正在編譯中（已保存配置）", "已成功点火！云端 Mac 正在编译中（已保存配置）", "Build started! Profile auto-saved")
+            let tagToBind = selectedMode == .shellOnly ? "nx2apple-shell" : cleanTag
             for _ in 0..<4 {
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
                 await refreshStatus()
@@ -652,7 +649,7 @@ class BuilderViewModel: ObservableObject {
     }
 
     func retryWorkflow(runId: Int) async {
-        statusLog = l.t("正在重新啟動該構築任務...", "正在重新启动该构筑任务...", "Re‑running workflow...")
+        statusLog = l.t("正在重新啟動該構築任務...", "正在重新启动该构筑任务...", "Re-running workflow...")
         await rerunWorkflow(runId: runId)
         try? await Task.sleep(nanoseconds: 1_500_000_000)
         await refreshStatus()
@@ -677,7 +674,7 @@ class BuilderViewModel: ObservableObject {
                         let c = String(autoRetryCount)
                         statusLog = l.t("雲端 Mac 排隊超時，自動重新排隊 (" + c + "/2)...",
                                         "云端 Mac 排队超时，自动重新排队 (" + c + "/2)...",
-                                        "Runner queue error, auto‑retrying (" + c + "/2)...")
+                                        "Runner queue error, auto-retrying (" + c + "/2)...")
                         await rerunWorkflow(runId: latest.id)
                         continue
                     }
@@ -718,7 +715,7 @@ class BuilderViewModel: ObservableObject {
             if statusLog.isEmpty {
                 statusLog = l.t("已連線至雲端構建引擎", "已连接至云端构建引擎", "Connected to Cloud Engine")
             }
-            let activeTag = selectedMode == .shellOnly ? "nx2apple‑shell" : sanitizeTag(releaseTag)
+            let activeTag = selectedMode == .shellOnly ? "nx2apple-shell" : sanitizeTag(releaseTag)
             if !targetRepo.isEmpty && !activeTag.isEmpty {
                 let relUrl = URL(string: "https://\(apiRoot)/\(targetRepo)/releases/tags/\(activeTag)")!
                 if let (relData, resp) = try? await authorizedRequest(url: relUrl),
@@ -741,14 +738,14 @@ class BuilderViewModel: ObservableObject {
     func loadAllDownloads() async {
         isLoadingDownloads = true
         defer { isLoadingDownloads = false }
-        if let url = URL(string: "https://\(apiRoot)/abc09‑lab/NX2CloudBuilder/releases/tags/cloud‑builder‑app"),
+        if let url = URL(string: "https://\(apiRoot)/abc09-lab/NX2CloudBuilder/releases/tags/cloud-builder-app"),
            let (data, resp) = try? await publicOrAuthRequest(url: url),
            (resp as? HTTPURLResponse)?.statusCode == 200,
            let rel = try? JSONDecoder().decode(GitHubRelease.self, from: data) {
             self.builderAppTitle = rel.name ?? rel.tag_name
             self.builderAppReleases = rel.assets.filter { !$0.name.lowercased().hasSuffix(".txt") }
         }
-        if let url = URL(string: "https://\(apiRoot)/abc09‑lab/NX2CloudBuilder/releases/tags/nx2apple‑shell"),
+        if let url = URL(string: "https://\(apiRoot)/abc09-lab/NX2CloudBuilder/releases/tags/nx2apple-shell"),
            let (data, resp) = try? await publicOrAuthRequest(url: url),
            (resp as? HTTPURLResponse)?.statusCode == 200,
            let rel = try? JSONDecoder().decode(GitHubRelease.self, from: data) {
@@ -847,10 +844,10 @@ class BuilderViewModel: ObservableObject {
                        "【422 缺少workflow_dispatch触发器】\n1.检查工作流是否部署到仓库默认main分支\n2.yml缩进错误、缺失on: workflow_dispatch:\n3.曾手动修改workflow，被一键部署覆盖。\n👉建议：打开仓库Actions页，确认该Workflow右边有「Run workflow」按钮。",
                        "[422 Missing workflow_dispatch]\n1.Verify workflow exists on default branch.\n2.Check yaml indent & on: workflow_dispatch:\n3.Manual edits may be overwritten by deploy workflows.\n👉Go to repo Actions page, check for \"Run workflow\" button.")
         }
-        if low.contains("tag_name is not well‑formed") || low.contains("422") {
-            return l.t("【版本標籤無效 HTTP 422】RELEASE_TAG 不可含空格，請用英數與連字號（如 silksong‑v1）。",
-                       "【版本标签无效 HTTP 422】RELEASE_TAG 不可含空格，请用英数与连字符（如 silksong‑v1）。",
-                       "[Invalid Tag 422] RELEASE_TAG cannot contain spaces. Use hyphens (e.g. silksong‑v1).")
+        if low.contains("tag_name is not well-formed") || low.contains("422") {
+            return l.t("【版本標籤無效 HTTP 422】RELEASE_TAG 不可含空格，請用英數與連字號（如 silksong-v1）。",
+                       "【版本标签无效 HTTP 422】RELEASE_TAG 不可含空格，请用英数与连字符（如 silksong-v1）。",
+                       "[Invalid Tag 422] RELEASE_TAG cannot contain spaces. Use hyphens (e.g. silksong-v1).")
         }
         if low.contains("403") || low.contains("resource not accessible") {
             return l.t("【權限不足 HTTP 403】請確認 Token 已授權構建與成品倉庫，並開啟 Actions/Secrets/Contents/Workflows 寫入。",
@@ -883,7 +880,7 @@ class BuilderViewModel: ObservableObject {
     }
 
     private func fetchRepoPublicKey() async throws -> (String, Data) {
-        let url = URL(string: "https://\(apiRoot)/\(builderRepo)/actions/secrets/public‑key")!
+        let url = URL(string: "https://\(apiRoot)/\(builderRepo)/actions/secrets/public-key")!
         let (data, _) = try await authorizedRequest(url: url)
         struct PubKeyResp: Codable { let key_id: String; let key: String }
         let res = try JSONDecoder().decode(PubKeyResp.self, from: data)
@@ -939,7 +936,7 @@ class BuilderViewModel: ObservableObject {
         var req = request
         req.setValue("Bearer \(githubToken)", forHTTPHeaderField: "Authorization")
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        req.setValue("2022‑11‑28", forHTTPHeaderField: "X‑GitHub‑Api‑Version")
+        req.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 30
         config.timeoutIntervalForResource = 120
@@ -1023,7 +1020,7 @@ struct CustomWorkflowEditorView: View {
                     Toggle(l.t("使用自定義模板模式", "使用自定义模板模式", "Enable Custom Workflow Mode"), isOn: $vm.useCustomWorkflowMode)
                         .help(l.t("開啟之後，「一鍵部署工作流」按鈕將失效",
                                   "开启之后，「一键部署工作流」按钮将失效",
-                                  "When ON: Deploy‑Workflows button will be disabled"))
+                                  "When ON: Deploy-Workflows button will be disabled"))
                 }
                 Section(l.t("Workflow檔案列表（共3個）", "Workflow文件列表（共3个）", "Workflow Files (Total:3)")) {
                     ForEach(vm.customWorkflowFiles) { item in
@@ -1114,12 +1111,12 @@ struct WorkflowSingleEditSheet: View {
 }
 
 struct ContentView: View {
-    @StateObject private var vm = BuilderViewModel()
-    @State private var showGuide = false
-    @State private var showProfiles = false
-    @State private var showAllRuns = false
-    @State private var showDownloads = false
-    @State private var showCustomWorkflowEditor = false
+    @StateObject var vm = BuilderViewModel()
+    @State var showGuide = false
+    @State var showProfiles = false
+    @State var showAllRuns = false
+    @State var showDownloads = false
+    @State var showCustomWorkflowEditor = false
 
     var body: some View {
         NavigationStack {
@@ -1127,14 +1124,15 @@ struct ContentView: View {
                 Color(red: 0.05, green: 0.06, blue: 0.09)
                     .ignoresSafeArea()
                     .onTapGesture { hideKeyboard() }
+
                 ScrollView {
                     VStack(spacing: 16) {
                         if vm.useCustomWorkflowMode {
-                            HStack(spacing:8) {
-                                Image(systemName:"exclamationmark.triangle.fill").foregroundStyle(.orange)
+                            HStack(spacing: 8) {
+                                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                                 Text(vm.l.t("⚠️ 已開啟自定義Workflow模板模式，一鍵部署工作流已停用",
                                             "⚠️ 已开启自定义Workflow模板模式，一键部署工作流已停用",
-                                            "⚠️ Custom Workflow Mode active, deploy‑workflows button disabled"))
+                                            "⚠️ Custom Workflow Mode active, deploy-workflows button disabled"))
                                     .font(.caption).foregroundStyle(.orange)
                                 Spacer()
                             }
@@ -1184,9 +1182,6 @@ struct ContentView: View {
                         } label: {
                             Image(systemName: "doc.text.fill").foregroundStyle(.orange)
                         }
-                        .sheet(isPresented: $showCustomWorkflowEditor) {
-                            CustomWorkflowEditorView(vm: vm)
-                        }
                     }
                 }
                 ToolbarItem(placement: .principal) {
@@ -1207,10 +1202,18 @@ struct ContentView: View {
                 }
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
-                    Button(vm.l.t("完成", "完成", "Done")) {
-                        hideKeyboard()
-                    }
-                    .bold()
+                    Button(vm.l.t("完成", "完成", "Done")) { hideKeyboard() }
+                        .bold()
                 }
             }
-            .sheet(isPresented: $showGuide) { GuideSheetView(l:
+            .sheet(isPresented: $showCustomWorkflowEditor) {
+                CustomWorkflowEditorView(vm: vm)
+            }
+            .sheet(isPresented: $showGuide) { GuideSheetView(l: vm.l) }
+            .sheet(isPresented: $showProfiles) { ProfilesManagerView(vm: vm) }
+            .sheet(isPresented: $showAllRuns) { AllRunsHistoryView(vm: vm) }
+            .sheet(isPresented: $showDownloads) { DownloadsCenterView(vm: vm) }
+            .task { await vm.refreshStatus() }
+        }
+    }
+}

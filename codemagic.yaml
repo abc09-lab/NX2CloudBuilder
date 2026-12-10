@@ -31,8 +31,6 @@ workflows:
           PATCH=$(echo "$CUR_VER" | cut -d. -f3)
 
           BUMP="${BUMP_TYPE:-minor}"
-          [ -z "$BUMP" ] && BUMP="minor"
-
           if [ "$BUMP" = "major" ]; then
             MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0
           elif [ "$BUMP" = "minor" ]; then
@@ -45,9 +43,9 @@ workflows:
           BUILD_NUM=$((MAJOR * 10000 + MINOR * 100 + PATCH))
           NOTES=$(git log -1 --pretty=%s)
 
-          printf 'NEXT_VER="%s"\n' "${NEXT_VER}" >> $CM_ENV
-          printf 'BUILD_NUM="%s"\n' "${BUILD_NUM}" >> $CM_ENV
-          printf 'NOTES="%s"\n' "${NOTES//\"/\\\"}" >> $CM_ENV
+          echo "NEXT_VER=${NEXT_VER}" >> $CM_ENV
+          echo "BUILD_NUM=${BUILD_NUM}" >> $CM_ENV
+          printf "NOTES='%s'\n" "${NOTES//\'/\'\\\'\'}" >> $CM_ENV
       - name: Prepare project & Build IPA
         script: |
           set -e
@@ -59,7 +57,40 @@ workflows:
 
           sed -i '' "s|let kCurrentAppVersion = \"[^\"]*\"|let kCurrentAppVersion = \"${NEXT_VER}\"|g" ios_builder_app/Sources/NX2CloudBuilderApp.swift
 
-          # 先使用預先存在嘅 AppIcon（後續先補動態生成）
+          # 動態生成 1024 閃電圖標
+          python3 -c '
+import zlib, struct, math
+W = H = 1024
+raw = bytearray()
+for y in range(H):
+    raw.append(0)
+    ny = y / H
+    for x in range(W):
+        nx = x / W
+        dist = math.hypot(nx - 0.5, ny - 0.5)
+        r = int(10 + 18 * (1 - ny) + (20 if dist < 0.36 else 0))
+        g = int(18 + 45 * (1 - ny) + (90 if dist < 0.34 else 0))
+        b = int(34 + 75 * (1 - ny) + (120 if dist < 0.34 else 0))
+        if 0.32 <= dist <= 0.355:
+            r, g, b = 30, 225, 245
+        in_bolt = (
+            (0.46 <= nx <= 0.56 and 0.26 <= ny <= 0.48 and (nx + ny * 0.45) <= 0.72) or
+            (0.41 <= nx <= 0.59 and 0.45 <= ny <= 0.54) or
+            (0.44 <= nx <= 0.54 and 0.52 <= ny <= 0.74 and (nx + ny * 0.45) >= 0.72)
+        )
+        if in_bolt:
+            r, g, b = 110, 250, 255
+        raw.extend((min(255, r), min(255, g), min(255, b), 255))
+
+def chunk(tag, data):
+    return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
+
+ihdr = struct.pack(">IIBBBBB", W, H, 8, 6, 0, 0, 0)
+png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(bytes(raw), 6)) + chunk(b"IEND", b"")
+with open("ios_builder_app/Assets.xcassets/AppIcon.appiconset/AppIcon.png", "wb") as f:
+    f.write(png)
+          '
+
           cat > ios_builder_app/Assets.xcassets/AppIcon.appiconset/Contents.json <<'JSON'
           {
             "images": [
@@ -89,8 +120,8 @@ workflows:
                 base:
                   PRODUCT_BUNDLE_IDENTIFIER: com.nx2apple.cloudbuilder
                   ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-                  MARKETING_VERSION: "PLACEHOLDER_VER"
-                  CURRENT_PROJECT_VERSION: "PLACEHOLDER_BUILD"
+                  MARKETING_VERSION: PLACEHOLDER_VER
+                  CURRENT_PROJECT_VERSION: PLACEHOLDER_BUILD
                   GENERATE_INFOPLIST_FILE: YES
                   INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
                   INFOPLIST_KEY_UILaunchScreen_Generation: YES

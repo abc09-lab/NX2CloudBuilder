@@ -57,8 +57,8 @@ workflows:
 
           sed -i '' "s|let kCurrentAppVersion = \"[^\"]*\"|let kCurrentAppVersion = \"${NEXT_VER}\"|g" ios_builder_app/Sources/NX2CloudBuilderApp.swift
 
-          # 動態生成 1024 閃電圖標
-          python3 - <<'PY'
+          # 寫 Python 到臨時檔，避開 YAML 多行解析錯
+          cat > gen_icon.py <<'PY'
 import zlib, struct, math
 W = H = 1024
 raw = bytearray()
@@ -90,6 +90,8 @@ png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress
 with open("ios_builder_app/Assets.xcassets/AppIcon.appiconset/AppIcon.png", "wb") as f:
     f.write(png)
 PY
+          python3 gen_icon.py
+          rm gen_icon.py
 
           cat > ios_builder_app/Assets.xcassets/AppIcon.appiconset/Contents.json <<'JSON'
 {

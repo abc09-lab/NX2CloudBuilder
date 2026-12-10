@@ -62,15 +62,35 @@ jobs:
           echo "next_ver=${NEXT_VER}" >> "$GITHUB_OUTPUT"
           echo "build_num=${BUILD_NUM}" >> "$GITHUB_OUTPUT"
           echo "notes=${NOTES}" >> "$GITHUB_OUTPUT"
+
       - name: Generate App Icon, Xcode Project & Build IPA
+        env:
+          NEXT_VER: ${{ steps.ver.outputs.next_ver }}
+          BUILD_NUM: ${{ steps.ver.outputs.build_num }}
         run: |
-          NEXT_VER="${{ steps.ver.outputs.next_ver }}"
-          BUILD_NUM="${{ steps.ver.outputs.build_num }}"
-          PKG_HOST="github.com"
+          set -e
           mkdir -p ios_builder_app/Sources ios_builder_app/Assets.xcassets/AppIcon.appiconset
           cp Sources/NX2CloudBuilderApp.swift ios_builder_app/Sources/
-          sed -i '' "s|let kCurrentAppVersion = \"[^\"]*\"|let kCurrentAppVersion = \"${NEXT_VER}\"|g" ios_builder_app/Sources/NX2CloudBuilderApp.swift
 
+          # 用 Python 做 UTF-8 安全嘅版本號替換，避免 BSD sed 破壞中文 Swift 檔嘅引號
+          cat << 'PATCHPY' > patch_version.py
+          import os, re
+          next_ver = os.environ["NEXT_VER"]
+          path = "ios_builder_app/Sources/NX2CloudBuilderApp.swift"
+          with open(path, "r", encoding="utf-8") as f:
+              src = f.read()
+          src = re.sub(
+              r'let kCurrentAppVersion = "[^"]*"',
+              f'let kCurrentAppVersion = "{next_ver}"',
+              src,
+          )
+          with open(path, "w", encoding="utf-8") as f:
+              f.write(src)
+          PATCHPY
+          python3 patch_version.py
+          rm patch_version.py
+
+          # 動態生成 1024x1024 閃電圖標
           cat << 'ICONPY' > gen_icon.py
           import zlib, struct, math
           W = H = 1024
@@ -104,6 +124,7 @@ jobs:
               f.write(png)
           ICONPY
           python3 gen_icon.py
+          rm gen_icon.py
 
           cat << 'EOF' > ios_builder_app/Assets.xcassets/AppIcon.appiconset/Contents.json
           {
@@ -120,7 +141,7 @@ jobs:
             bundleIdPrefix: com.nx2apple
           packages:
             TweetNacl:
-              url: "https://${PKG_HOST}/bitmark-inc/tweetnacl-swiftwrap.git"
+              url: "https://github.com/bitmark-inc/tweetnacl-swiftwrap.git"
               from: 1.0.2
           targets:
             NX2CloudBuilder:
@@ -142,9 +163,14 @@ jobs:
                   INFOPLIST_KEY_CFBundleDisplayName: "NX2 雲端構建"
                   CODE_SIGNING_ALLOWED: NO
           EOF
+
           cd ios_builder_app
           xcodegen generate
-          xcodebuild -project NX2CloudBuilder.xcodeproj -scheme NX2CloudBuilder -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO > build.log 2>&1 || { grep -i -C 2 "error:" build.log; exit 1; }
+          xcodebuild -project NX2CloudBuilder.xcodeproj -scheme NX2CloudBuilder -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO > build.log 2>&1 || {
+            echo "=== Xcodebuild Error Log ==="
+            grep -i -C 2 "error:" build.log || true
+            exit 1
+          }
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/NX2CloudBuilder.app Payload/
           codesign --force --deep --sign - Payload/NX2CloudBuilder.app
@@ -155,6 +181,7 @@ jobs:
           NEXT_VER: ${{ steps.ver.outputs.next_ver }}
           NOTES: ${{ steps.ver.outputs.notes }}
         run: |
+          set -e
           TODAY=$(date -u +"%Y-%m-%d")
           gh release view "cloud-builder-app" --repo "${{ github.repository }}" >/dev/null 2>&1 || gh release create "cloud-builder-app" --repo "${{ github.repository }}" --title "NX2CloudBuilder v${NEXT_VER}" --notes "v${NEXT_VER}"
           gh release edit "cloud-builder-app" --repo "${{ github.repository }}" --title "NX2CloudBuilder v${NEXT_VER}" --notes "v${NEXT_VER} (${TODAY}): ${NOTES}"
@@ -164,7 +191,21 @@ jobs:
           git config user.email "bot@noreply.local"
           git pull --rebase origin main || true
           if grep -q "<!-- CHANGELOG_START -->" README.md; then
-            TODAY="$TODAY" python3 -c 'import os; ver, today, notes = os.environ["NEXT_VER"], os.environ["TODAY"], os.environ["NOTES"]; txt = open("README.md", encoding="utf-8").read().replace("<!-- CHANGELOG_START -->", f"<!-- CHANGELOG_START -->\n- **v{ver}** ({today}): {notes}", 1); open("README.md", "w", encoding="utf-8").write(txt)'
+            TODAY="$TODAY" NEXT_VER="$NEXT_VER" NOTES="$NOTES" python3 -c '
+              import os
+              ver = os.environ["NEXT_VER"]
+              today = os.environ["TODAY"]
+              notes = os.environ["NOTES"]
+              with open("README.md", encoding="utf-8") as f:
+                  txt = f.read()
+              txt = txt.replace(
+                  "<!-- CHANGELOG_START -->",
+                  f"<!-- CHANGELOG_START -->\n- **v{ver}** ({today}): {notes}",
+                  1,
+              )
+              with open("README.md", "w", encoding="utf-8") as f:
+                  f.write(txt)
+            '
             git add README.md
             git commit -m "docs: update changelog v${NEXT_VER}" || true
             git push origin main || true
